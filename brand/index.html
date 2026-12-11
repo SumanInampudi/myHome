@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EvLeaf — Brand kit</title>
+  <style>
+    :root {
+      --ink: #0c0e0d;
+      --panel: #141716;
+      --line: #2a2e2b;
+      --lime: #b6f034;
+      --white: #f7f8f4;
+      --muted: #a7aea4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--ink);
+      color: var(--white);
+      font: 16px/1.5 "Avenir Next", "Segoe UI", sans-serif;
+    }
+    header { padding: 56px 7vw 12px; }
+    header p { margin: 8px 0 0; color: var(--muted); max-width: 42rem; }
+    h1 {
+      margin: 0;
+      font-size: clamp(40px, 6vw, 72px);
+      letter-spacing: -0.04em;
+      font-weight: 700;
+    }
+    h1 span { color: var(--lime); }
+    h2 {
+      margin: 0 0 18px;
+      font-size: 13px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--lime);
+      font-weight: 600;
+    }
+    section { padding: 28px 7vw 10px; }
+    .hero {
+      margin-top: 28px;
+      background: #000;
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      overflow: hidden;
+    }
+    .hero img { width: 100%; display: block; }
+    .grid { display: grid; gap: 18px; align-items: start; }
+    .logos { grid-template-columns: 1.15fr 0.85fr; }
+    .three { grid-template-columns: 1.3fr 0.85fr 0.85fr; }
+    .pair { grid-template-columns: 1.4fr 0.9fr; }
+    .four { grid-template-columns: repeat(4, 1fr); }
+    .social { grid-template-columns: 1.4fr 0.7fr 0.55fr; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 12px;
+      overflow: hidden;
+    }
+    .card img {
+      width: 100%;
+      display: block;
+      border-radius: 14px;
+      background: #000;
+    }
+    .card figcaption {
+      display: block;
+      margin: 12px 8px 6px;
+      color: var(--muted);
+      font-size: 13px;
+      letter-spacing: 0.03em;
+    }
+    .swatches { display: flex; gap: 12px; flex-wrap: wrap; }
+    .swatch { width: 160px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
+    .swatch i { display: block; height: 72px; }
+    .swatch b, .swatch span { display: block; padding: 0 12px; background: #101210; }
+    .swatch b { padding-top: 10px; font-size: 14px; }
+    .swatch span { padding-bottom: 12px; color: var(--muted); font-size: 12px; }
+    @media (max-width: 980px) {
+      .logos, .three, .pair, .social, .four { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Ev<span>Leaf</span></h1>
+    <p>One logo, everywhere. Glossy leaf and white plug, Ev in white, Leaf in lime, on black.</p>
+  </header>
+
+  <section>
+    <figure class="hero">
+      <img src="logos/evleaf-horizontal.jpg" alt="EvLeaf horizontal logo" />
+    </figure>
+  </section>
+
+  <section>
+    <h2>Color</h2>
+    <div class="swatches">
+      <div class="swatch"><i style="background:#0c0e0d"></i><b>Night</b><span>#0C0E0D</span></div>
+      <div class="swatch"><i style="background:#ffffff"></i><b>White</b><span>#FFFFFF</span></div>
+      <div class="swatch"><i style="background:#b6f034"></i><b>Leaf lime</b><span>#B6F034</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Logos</h2>
+    <div class="grid logos">
+      <figure class="card">
+        <img src="logos/evleaf-stacked.jpg" alt="Stacked EvLeaf logo" />
+        <figcaption>Stacked lockup — pylons, doors, and stories</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="logos/evleaf-icon.jpg" alt="EvLeaf leaf and plug icon" />
+        <figcaption>Symbol only — profile pictures and embroidery</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Social</h2>
+    <div class="grid social">
+      <figure class="card">
+        <img src="social/evleaf-cover.jpg" alt="EvLeaf social cover" />
+        <figcaption>Cover — Facebook, LinkedIn, and YouTube</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="social/evleaf-post.jpg" alt="EvLeaf social post" />
+        <figcaption>Square post</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="logos/evleaf-app-icon.jpg" alt="EvLeaf app icon" />
+        <figcaption>App icon and avatar</figcaption>
+      </figure>
+    </div>
+    <div class="grid pair" style="margin-top:18px">
+      <figure class="card">
+        <img src="social/evleaf-phone.jpg" alt="EvLeaf phone wallpaper" />
+        <figcaption>Phone wallpaper</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="social/evleaf-story.jpg" alt="EvLeaf story" />
+        <figcaption>Story</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sign boards</h2>
+    <div class="grid pair">
+      <figure class="card">
+        <img src="signs/evleaf-canopy-sign.jpg" alt="Canopy sign" />
+        <figcaption>Canopy over the stalls</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="signs/evleaf-monument-sign.jpg" alt="Monument sign" />
+        <figcaption>Entrance pylon</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="signs/evleaf-wall-sign.jpg" alt="Wall sign" />
+        <figcaption>Wall lightbox</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="signs/evleaf-wayfinding-sign.jpg" alt="Wayfinding sign" />
+        <figcaption>Road direction</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="signs/evleaf-door-decal.jpg" alt="Door decal" />
+        <figcaption>Glass door</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="signs/evleaf-charger.jpg" alt="Charger with EvLeaf logo" />
+        <figcaption>Charger screen</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="more">
+    <h2>More</h2>
+    <div class="grid pair">
+      <figure class="card">
+        <img src="signs/evleaf-feather-flag.jpg" alt="EvLeaf feather flag" />
+        <figcaption>Entrance feather flag</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="signs/evleaf-floor-decal.jpg" alt="EvLeaf parking bay decal" />
+        <figcaption>Parking bay floor mark</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="station/evleaf-backdrop.jpg" alt="EvLeaf event backdrop" />
+        <figcaption>Event backdrop</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="station/evleaf-member-card.jpg" alt="EvLeaf membership card" />
+        <figcaption>Membership card</figcaption>
+      </figure>
+    </div>
+    <div class="grid four" style="margin-top:18px">
+      <figure class="card">
+        <img src="station/evleaf-tote.jpg" alt="EvLeaf tote bag" />
+        <figcaption>Tote</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="station/evleaf-bottle.jpg" alt="EvLeaf water bottle" />
+        <figcaption>Bottle</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="station/evleaf-cap.jpg" alt="EvLeaf cap" />
+        <figcaption>Cap</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="station/evleaf-badge.jpg" alt="EvLeaf staff badge" />
+        <figcaption>Staff badge</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>On the station</h2>
+    <div class="grid three">
+      <figure class="card">
+        <img src="station/evleaf-van.jpg" alt="EvLeaf service van" />
+        <figcaption>Service van</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="station/evleaf-business-card.jpg" alt="EvLeaf business card" />
+        <figcaption>Card</figcaption>
+      </figure>
+      <figure class="card">
+        <img src="station/evleaf-polo.jpg" alt="EvLeaf staff polo" />
+        <figcaption>Staff polo</figcaption>
+      </figure>
+    </div>
+  </section>
+</body>
+</html>

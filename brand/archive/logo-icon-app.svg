@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 272.0 272.0" width="272" height="272" role="img" aria-label="EvLeaf">
+<rect width="272" height="272" rx="56" fill="#0C0E0D"/>
+<g transform="translate(16 16)">
+
+<defs>
+  <linearGradient id="leafGrad" x1="0" y1="1" x2="1" y2="0">
+    <stop offset="0" stop-color="#127A2E"/>
+    <stop offset="0.48" stop-color="#5FCF38"/>
+    <stop offset="1" stop-color="#D5F56A"/>
+  </linearGradient>
+  <linearGradient id="leafBackGrad" x1="0.2" y1="1" x2="0.9" y2="0">
+    <stop offset="0" stop-color="#0C5C24"/>
+    <stop offset="1" stop-color="#2F9E3C"/>
+  </linearGradient>
+</defs>
+<g id="mark">
+  <g transform="translate(4 10)">
+    <g transform="translate(-16 -14)">
+      <path fill="url(#leafBackGrad)" d="M130 12C144 50 184 100 162 152C150 178 128 198 110 186C74 158 52 108 82 56C96 38 118 40 130 12Z"/>
+    </g>
+    <path fill="url(#leafGrad)" d="M130 12C144 50 184 100 162 152C150 178 128 198 110 186C74 158 52 108 82 56C96 38 118 40 130 12Z"/>
+    <path d="M114 40C106 52 108 60 116 68" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+    <g transform="translate(112 162) rotate(-8)">
+      <rect x="-11" y="-58" width="6.5" height="17" rx="3.2" fill="#FFFFFF"/>
+      <rect x="6" y="-58" width="6.5" height="17" rx="3.2" fill="#FFFFFF"/>
+      <rect x="-17" y="-43" width="36" height="12" rx="3.5" fill="#FFFFFF"/>
+      <path d="M-14-33h28v11c0 13-6 22-14 22s-14-9-14-22z" fill="#FFFFFF"/>
+      <path d="M0 1C-10 20-44 22-62 4" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"/>
+    </g>
+  </g>
+</g>
+</g>
+</svg>

@@ -1,0 +1,1055 @@
+import { Hono, type Context } from "hono";
+import schemaSql from "../migrations/0001_init.sql?raw";
+import alterSql from "../migrations/0002_receipts.sql?raw";
+import activitySql from "../migrations/0003_activity.sql?raw";
+import reviewSql from "../migrations/0004_review.sql?raw";
+import investmentReceiptSql from "../migrations/0005_investment_receipts.sql?raw";
+import monthCloseSql from "../migrations/0006_month_closes.sql?raw";
+import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
+import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
+import { InputError } from "./errors";
+import {
+  attentionItems,
+  buildMonthSheet,
+  closedMonthList,
+  istMonth,
+  parseMonth,
+  partnerShares,
+  repeatIds,
+  repeatLastMonthExpenses,
+  setMonthClosed,
+  withClosedMonth,
+} from "./months";
+import { buildReport, monthSnapshot } from "./reports";
+import type { AppEnv } from "./types";
+import {
+  day,
+  emailOf,
+  isUnique,
+  jsonObject,
+  labelName,
+  moneyCents,
+  noteOf,
+  passwordOf,
+  personName,
+  requiredId,
+} from "./validate";
+
+const MAX_PARTNERS = 5;
+const PUBLIC_PATHS = new Set(["/api/health", "/api/me", "/api/auth/login", "/api/auth/logout", "/api/auth/register"]);
+
+const app = new Hono<AppEnv>();
+
+let ready: Promise<void> | undefined;
+
+function statements(sql: string): string[] {
+  return sql
+    .split(/;\s*(?:\n|$)/)
+    .map((statement) => statement.trim())
+    .filter((statement) => statement.length > 0 && !statement.startsWith("--"));
+}
+
+async function applyScript(db: D1Database, sql: string): Promise<void> {
+  for (const query of statements(sql)) {
+    try {
+      await db.prepare(query).run();
+    } catch (error) {
+      const message = String(error).toLowerCase();
+      if (message.includes("duplicate column") || message.includes("already exists")) continue;
+      throw error;
+    }
+  }
+}
+
+function ensureDb(db: D1Database): Promise<void> {
+  if (!ready) {
+    const queries = statements(schemaSql);
+    ready = db
+      .batch(queries.map((query) => db.prepare(query)))
+      .then(() => applyScript(db, alterSql))
+      .then(() => applyScript(db, activitySql))
+      .then(() => applyScript(db, reviewSql))
+      .then(() => applyScript(db, investmentReceiptSql))
+      .then(() => applyScript(db, monthCloseSql))
+      .catch((error: unknown) => {
+        ready = undefined;
+        console.error("Schema failed", queries.length, queries[0]?.slice(0, 180));
+        throw error;
+      });
+  }
+  return ready;
+}
+
+function publicError(error: unknown): string {
+  if (!(error instanceof Error)) return "Something went wrong. Try again.";
+  const message = error.message.replace(/\s+/g, " ").trim();
+  if (!message || message.length > 180) return "Something went wrong. Try again.";
+  if (/select |insert |update |delete |pragma |sqlite/i.test(message)) return "The books database could not be updated. Try again.";
+  return message;
+}
+
+app.onError((error, c) => {
+  if (error instanceof InputError) {
+    const status = error.status as 400 | 401 | 403 | 404 | 409;
+    return c.json({ error: error.message }, status);
+  }
+  console.error(error);
+  return c.json({ error: publicError(error) }, 500);
+});
+
+app.use("/api/*", async (c, next) => {
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.header("x-evleaf") !== "1") {
+    return c.json({ error: "Bad request" }, 400);
+  }
+  await ensureDb(c.env.DB);
+  if (!PUBLIC_PATHS.has(c.req.path)) {
+    const user = await readSession(c);
+    if (!user) return c.json({ error: "Sign in required" }, 401);
+    c.set("user", user);
+  }
+  await next();
+});
+
+app.get("/api/health", (c) => c.json({ ok: true }));
+
+app.get("/api/me", async (c) => {
+  const user = await readSession(c);
+  return c.json({ user });
+});
+
+app.post("/api/auth/register", async (c) => {
+  const input = await jsonObject(c.req.raw);
+  const name = personName(input.name, "Name");
+  const email = emailOf(input.email);
+  const password = passwordOf(input.password);
+  const signupCode = typeof input.signupCode === "string" ? input.signupCode.trim() : "";
+  const expected = c.env.SIGNUP_CODE ?? "";
+  if (!expected || !safeEqual(signupCode, expected)) {
+    throw new InputError("That partner code is not right.");
+  }
+
+  const passwordHash = await hashPassword(password);
+  const seats = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<{ n: number }>();
+  if (Number(seats?.n ?? 0) >= MAX_PARTNERS) {
+    throw new InputError("All 5 partner seats are taken.", 403);
+  }
+
+  const id = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+  try {
+    await c.env.DB.prepare("INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(id, name, email, passwordHash, createdAt)
+      .run();
+  } catch (error) {
+    if (isUnique(error)) throw new InputError("An account with that email already exists.", 409);
+    throw error;
+  }
+
+  await startSession(c, id);
+  return c.json({ user: { id, name, email } });
+});
+
+app.post("/api/auth/login", async (c) => {
+  const input = await jsonObject(c.req.raw);
+  const email = emailOf(input.email);
+  const password = passwordOf(input.password);
+  const row = await c.env.DB.prepare("SELECT id, name, email, password_hash FROM users WHERE email = ?")
+    .bind(email)
+    .first<{ id: string; name: string; email: string; password_hash: string }>();
+  if (!row || !(await verifyPassword(password, row.password_hash))) {
+    throw new InputError("That email and password do not match.", 401);
+  }
+  await startSession(c, row.id);
+  return c.json({ user: { id: row.id, name: row.name, email: row.email } });
+});
+
+app.post("/api/auth/logout", async (c) => {
+  await endSession(c);
+  return c.json({ ok: true });
+});
+
+app.post("/api/auth/password", async (c) => {
+  const user = c.get("user");
+  const input = await jsonObject(c.req.raw);
+  const currentPassword = passwordOf(input.currentPassword);
+  const nextPassword = passwordOf(input.newPassword);
+  const row = await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
+    .bind(user.id)
+    .first<{ password_hash: string }>();
+  if (!row || !(await verifyPassword(currentPassword, row.password_hash))) {
+    throw new InputError("The current password does not match.");
+  }
+  await c.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+    .bind(await hashPassword(nextPassword), user.id)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.get("/api/summary", async (c) => {
+  const db = c.env.DB;
+  const attentionPromise = attentionItems(db);
+  const monthPromise = monthSnapshot(db);
+  const [investedRes, expensesRes, revenueRes, categoryRes, investorRes, componentRes, countRes] = await db.batch([
+    db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM investments"),
+    db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM expenses"),
+    db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM revenues"),
+    db.prepare(
+      `SELECT c.name AS name, COALESCE(SUM(e.amount_cents), 0) AS total_cents
+       FROM expense_categories c
+       LEFT JOIN expenses e ON e.category_id = c.id
+       GROUP BY c.id
+       HAVING COALESCE(SUM(e.amount_cents), 0) > 0
+       ORDER BY total_cents DESC, c.name`,
+    ),
+    db.prepare(
+      `SELECT investor_name AS name, SUM(amount_cents) AS total_cents
+       FROM investments
+       GROUP BY investor_name
+       ORDER BY total_cents DESC, investor_name`,
+    ),
+    db.prepare(
+      `SELECT c.name AS name, COALESCE(SUM(r.amount_cents), 0) AS total_cents
+       FROM revenue_components c
+       LEFT JOIN revenues r ON r.component_id = c.id
+       GROUP BY c.id
+       HAVING COALESCE(SUM(r.amount_cents), 0) > 0
+       ORDER BY total_cents DESC, c.name`,
+    ),
+    db.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM users) AS partners,
+         (SELECT COUNT(*) FROM expenses) AS expenses,
+         (SELECT COUNT(*) FROM investments) AS investments,
+         (SELECT COUNT(*) FROM revenues) AS revenues`,
+    ),
+  ]);
+
+  const investedCents = totalOf(investedRes);
+  const expensesCents = totalOf(expensesRes);
+  const revenueCents = totalOf(revenueRes);
+  const counts = (countRes.results[0] ?? {}) as Record<string, unknown>;
+  const investors = groupsOf(investorRes);
+  const [attention, thisMonth] = await Promise.all([attentionPromise, monthPromise]);
+  return c.json({
+    investedCents,
+    expensesCents,
+    revenueCents,
+    positionCents: investedCents + revenueCents - expensesCents,
+    partnerCount: numberOf(counts.partners),
+    partnerLimit: MAX_PARTNERS,
+    expenseCount: numberOf(counts.expenses),
+    investmentCount: numberOf(counts.investments),
+    revenueCount: numberOf(counts.revenues),
+    byCategory: groupsOf(categoryRes),
+    byInvestor: investors,
+    byComponent: groupsOf(componentRes),
+    partnerPositions: partnerShares(investors, revenueCents - expensesCents),
+    attention,
+    thisMonth,
+  });
+});
+
+app.get("/api/reports", async (c) => {
+  const from = optionalDay(c.req.query("from"));
+  const to = optionalDay(c.req.query("to"));
+  if (from && to && from > to) throw new InputError("The start date is after the end date.");
+  return c.json(await buildReport(c.env.DB, from, to));
+});
+
+app.get("/api/month-sheet", async (c) => {
+  const requested = c.req.query("month");
+  const month = requested ? parseMonth(requested) : istMonth();
+  return c.json(await buildMonthSheet(c.env.DB, month));
+});
+
+app.put("/api/month-closes/:month", async (c) => {
+  const month = parseMonth(c.req.param("month"));
+  const input = await jsonObject(c.req.raw);
+  if (typeof input.isClosed !== "boolean") throw new InputError("Choose whether the month is closed.");
+  await setMonthClosed(c.env.DB, month, input.isClosed, c.get("user").name);
+  return c.json({ month, isClosed: input.isClosed });
+});
+
+app.get("/api/partners", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT id, name FROM users ORDER BY name COLLATE NOCASE").all<{
+    id: string;
+    name: string;
+  }>();
+  return c.json({ partners: results });
+});
+
+app.get("/api/expenses", async (c) => {
+  const [entries, categories, logs, closedMonths] = await Promise.all([
+    c.env.DB.prepare(`${EXPENSE_SELECT} ORDER BY e.spent_on DESC, e.created_at DESC`).all<ExpenseRow>(),
+    listCategories(c.env.DB),
+    logsByEntity(c.env.DB, "expense"),
+    closedMonthList(c.env.DB),
+  ]);
+  return c.json({ entries: entries.results.map((row) => expenseJson(row, logs.get(row.id) ?? [])), categories, closedMonths });
+});
+
+app.get("/api/expense-categories", async (c) => {
+  return c.json({ categories: await listCategories(c.env.DB) });
+});
+
+app.post("/api/expense-categories", async (c) => {
+  const input = await jsonObject(c.req.raw);
+  const name = labelName(input.name, "expense type");
+  const id = crypto.randomUUID();
+  const next = await c.env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM expense_categories").first<{ n: number }>();
+  try {
+    await c.env.DB.prepare("INSERT INTO expense_categories (id, name, sort_order, created_at) VALUES (?, ?, ?, ?)")
+      .bind(id, name, Number(next?.n ?? 10), new Date().toISOString())
+      .run();
+  } catch (error) {
+    if (isUnique(error)) throw new InputError("That expense type already exists.", 409);
+    throw error;
+  }
+  return c.json({ id, name, entryCount: 0 });
+});
+
+app.patch("/api/expense-categories/:id", async (c) => {
+  const id = c.req.param("id");
+  const existing = await c.env.DB.prepare("SELECT id FROM expense_categories WHERE id = ?").bind(id).first();
+  if (!existing) throw new InputError("That expense type is no longer here.", 404);
+  const input = await jsonObject(c.req.raw);
+  const name = labelName(input.name, "expense type");
+  try {
+    await c.env.DB.prepare("UPDATE expense_categories SET name = ? WHERE id = ?").bind(name, id).run();
+  } catch (error) {
+    if (isUnique(error)) throw new InputError("That expense type already exists.", 409);
+    throw error;
+  }
+  const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM expenses WHERE category_id = ?").bind(id).first<{ n: number }>();
+  return c.json({ id, name, entryCount: Number(used?.n ?? 0) });
+});
+
+app.delete("/api/expense-categories/:id", async (c) => {
+  const id = c.req.param("id");
+  const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM expenses WHERE category_id = ?").bind(id).first<{ n: number }>();
+  if (Number(used?.n ?? 0) > 0) throw new InputError("That type is used on an expense.");
+  const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM expense_categories").first<{ n: number }>();
+  if (Number(count?.n ?? 0) <= 1) throw new InputError("Keep at least one expense type.");
+  const result = await c.env.DB.prepare("DELETE FROM expense_categories WHERE id = ?").bind(id).run();
+  if (!result.meta.changes) throw new InputError("That expense type is no longer here.", 404);
+  return c.json({ ok: true });
+});
+
+app.post("/api/expenses/repeat", async (c) => {
+  const input = await jsonObject(c.req.raw);
+  const user = c.get("user");
+  const created = await repeatLastMonthExpenses(c.env.DB, { id: user.id, name: user.name }, repeatIds(input.ids));
+  return c.json({ created });
+});
+
+app.post("/api/expenses", async (c) => {
+  const user = c.get("user");
+  const input = await readExpense(c.env.DB, await jsonObject(c.req.raw));
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString())
+    .run();
+  const saved = await mustExpense(c.env.DB, id);
+  await recordActivity(c.env.DB, {
+    kind: "expense",
+    entityId: id,
+    actorName: user.name,
+    action: "created",
+    detail: createdDetail([
+      { label: "Amount", value: rupees(numberOf(saved.amount_cents)) },
+      { label: "Date", value: calendarDay(saved.spent_on) },
+      { label: "Type", value: saved.category_name },
+      { label: "Note", value: clip(saved.note) },
+    ]),
+  });
+  return c.json(expenseJson(saved, await logsFor(c.env.DB, "expense", id)));
+});
+
+app.patch("/api/expenses/:id", async (c) => {
+  const id = c.req.param("id");
+  const before = await mustExpense(c.env.DB, id);
+  const input = await readExpense(c.env.DB, await jsonObject(c.req.raw));
+  await c.env.DB.prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ? WHERE id = ?")
+    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, id)
+    .run();
+  const saved = await mustExpense(c.env.DB, id);
+  const detail = await withClosedMonth(
+    c.env.DB,
+    changeDetail([
+      { label: "Amount", before: rupees(numberOf(before.amount_cents)), after: rupees(numberOf(saved.amount_cents)) },
+      { label: "Date", before: calendarDay(before.spent_on), after: calendarDay(saved.spent_on) },
+      { label: "Type", before: before.category_name, after: saved.category_name },
+      { label: "Note", before: clip(before.note), after: clip(saved.note) },
+    ]),
+    [before.spent_on, saved.spent_on],
+  );
+  if (detail) {
+    await recordActivity(c.env.DB, { kind: "expense", entityId: id, actorName: c.get("user").name, action: "updated", detail });
+  }
+  return c.json(expenseJson(saved, await logsFor(c.env.DB, "expense", id)));
+});
+
+app.post("/api/expenses/:id/review-notes", async (c) => {
+  const id = c.req.param("id");
+  const input = await jsonObject(c.req.raw);
+  await addReviewNote(c.env.DB, c.get("user").name, "expense", "expenses", id, reviewNote(input.note), "That expense is no longer here.");
+  return c.json(expenseJson(await mustExpense(c.env.DB, id), await logsFor(c.env.DB, "expense", id)));
+});
+
+app.patch("/api/expenses/:id/review", async (c) => {
+  const id = c.req.param("id");
+  const input = await jsonObject(c.req.raw);
+  const note = optionalReviewNote(input.note);
+  if (note) await addReviewNote(c.env.DB, c.get("user").name, "expense", "expenses", id, note, "That expense is no longer here.");
+  await setReviewFlag(c.env.DB, c.get("user").name, "expense", "expenses", id, reviewChoice(input.needsReview), "That expense is no longer here.");
+  return c.json(expenseJson(await mustExpense(c.env.DB, id), await logsFor(c.env.DB, "expense", id)));
+});
+
+app.post("/api/expenses/:id/receipt", (c) => storeReceipt(c, expenseReceipts));
+app.get("/api/expenses/:id/receipt", (c) => openReceipt(c, expenseReceipts));
+app.delete("/api/expenses/:id/receipt", (c) => clearReceipt(c, expenseReceipts));
+
+app.get("/api/investments", async (c) => {
+  const [entries, partners, logs, closedMonths] = await Promise.all([
+    c.env.DB.prepare(`${INVESTMENT_SELECT} ORDER BY i.invested_on DESC, i.created_at DESC`).all<InvestmentRow>(),
+    c.env.DB.prepare("SELECT id, name FROM users ORDER BY name COLLATE NOCASE").all<{ id: string; name: string }>(),
+    logsByEntity(c.env.DB, "investment"),
+    closedMonthList(c.env.DB),
+  ]);
+  return c.json({
+    entries: entries.results.map((row) => investmentJson(row, logs.get(row.id) ?? [])),
+    partners: partners.results,
+    closedMonths,
+  });
+});
+
+app.post("/api/investments", async (c) => {
+  const user = c.get("user");
+  const input = await readInvestment(c.env.DB, await jsonObject(c.req.raw));
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    `INSERT INTO investments (id, investor_name, investor_user_id, amount_cents, invested_on, note, entered_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(id, input.investorName, input.investorUserId, input.amountCents, input.investedOn, input.note, user.id, new Date().toISOString())
+    .run();
+  const saved = await mustInvestment(c.env.DB, id);
+  await recordActivity(c.env.DB, {
+    kind: "investment",
+    entityId: id,
+    actorName: user.name,
+    action: "created",
+    detail: createdDetail([
+      { label: "Amount", value: rupees(numberOf(saved.amount_cents)) },
+      { label: "Date", value: calendarDay(saved.invested_on) },
+      { label: "Investor", value: saved.investor_name },
+      { label: "Note", value: clip(saved.note) },
+    ]),
+  });
+  return c.json(investmentJson(saved, await logsFor(c.env.DB, "investment", id)));
+});
+
+app.patch("/api/investments/:id", async (c) => {
+  const id = c.req.param("id");
+  const before = await mustInvestment(c.env.DB, id);
+  const input = await readInvestment(c.env.DB, await jsonObject(c.req.raw));
+  await c.env.DB.prepare(
+    "UPDATE investments SET investor_name = ?, investor_user_id = ?, amount_cents = ?, invested_on = ?, note = ? WHERE id = ?",
+  )
+    .bind(input.investorName, input.investorUserId, input.amountCents, input.investedOn, input.note, id)
+    .run();
+  const saved = await mustInvestment(c.env.DB, id);
+  const detail = await withClosedMonth(
+    c.env.DB,
+    changeDetail([
+      { label: "Amount", before: rupees(numberOf(before.amount_cents)), after: rupees(numberOf(saved.amount_cents)) },
+      { label: "Date", before: calendarDay(before.invested_on), after: calendarDay(saved.invested_on) },
+      { label: "Investor", before: before.investor_name, after: saved.investor_name },
+      { label: "Note", before: clip(before.note), after: clip(saved.note) },
+    ]),
+    [before.invested_on, saved.invested_on],
+  );
+  if (detail) {
+    await recordActivity(c.env.DB, { kind: "investment", entityId: id, actorName: c.get("user").name, action: "updated", detail });
+  }
+  return c.json(investmentJson(saved, await logsFor(c.env.DB, "investment", id)));
+});
+
+app.post("/api/investments/:id/review-notes", async (c) => {
+  const id = c.req.param("id");
+  const input = await jsonObject(c.req.raw);
+  await addReviewNote(c.env.DB, c.get("user").name, "investment", "investments", id, reviewNote(input.note), "That investment is no longer here.");
+  return c.json(investmentJson(await mustInvestment(c.env.DB, id), await logsFor(c.env.DB, "investment", id)));
+});
+
+app.patch("/api/investments/:id/review", async (c) => {
+  const id = c.req.param("id");
+  const input = await jsonObject(c.req.raw);
+  const note = optionalReviewNote(input.note);
+  if (note) await addReviewNote(c.env.DB, c.get("user").name, "investment", "investments", id, note, "That investment is no longer here.");
+  await setReviewFlag(c.env.DB, c.get("user").name, "investment", "investments", id, reviewChoice(input.needsReview), "That investment is no longer here.");
+  return c.json(investmentJson(await mustInvestment(c.env.DB, id), await logsFor(c.env.DB, "investment", id)));
+});
+
+app.post("/api/investments/:id/receipt", (c) => storeReceipt(c, investmentReceipts));
+app.get("/api/investments/:id/receipt", (c) => openReceipt(c, investmentReceipts));
+app.delete("/api/investments/:id/receipt", (c) => clearReceipt(c, investmentReceipts));
+
+app.get("/api/revenues", async (c) => {
+  const [entries, components, logs, closedMonths] = await Promise.all([
+    c.env.DB.prepare(`${REVENUE_SELECT} ORDER BY r.received_on DESC, r.created_at DESC`).all<RevenueRow>(),
+    listComponents(c.env.DB),
+    logsByEntity(c.env.DB, "revenue"),
+    closedMonthList(c.env.DB),
+  ]);
+  return c.json({ entries: entries.results.map((row) => revenueJson(row, logs.get(row.id) ?? [])), components, closedMonths });
+});
+
+app.get("/api/revenue-components", async (c) => {
+  return c.json({ components: await listComponents(c.env.DB) });
+});
+
+app.post("/api/revenue-components", async (c) => {
+  const input = await jsonObject(c.req.raw);
+  const name = labelName(input.name, "revenue component");
+  const id = crypto.randomUUID();
+  const next = await c.env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM revenue_components").first<{ n: number }>();
+  try {
+    await c.env.DB.prepare("INSERT INTO revenue_components (id, name, sort_order, created_at) VALUES (?, ?, ?, ?)")
+      .bind(id, name, Number(next?.n ?? 10), new Date().toISOString())
+      .run();
+  } catch (error) {
+    if (isUnique(error)) throw new InputError("That revenue component already exists.", 409);
+    throw error;
+  }
+  return c.json({ id, name, entryCount: 0 });
+});
+
+app.patch("/api/revenue-components/:id", async (c) => {
+  const id = c.req.param("id");
+  const existing = await c.env.DB.prepare("SELECT id FROM revenue_components WHERE id = ?").bind(id).first();
+  if (!existing) throw new InputError("That revenue component is no longer here.", 404);
+  const input = await jsonObject(c.req.raw);
+  const name = labelName(input.name, "revenue component");
+  try {
+    await c.env.DB.prepare("UPDATE revenue_components SET name = ? WHERE id = ?").bind(name, id).run();
+  } catch (error) {
+    if (isUnique(error)) throw new InputError("That revenue component already exists.", 409);
+    throw error;
+  }
+  const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM revenues WHERE component_id = ?").bind(id).first<{ n: number }>();
+  return c.json({ id, name, entryCount: Number(used?.n ?? 0) });
+});
+
+app.delete("/api/revenue-components/:id", async (c) => {
+  const id = c.req.param("id");
+  const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM revenues WHERE component_id = ?").bind(id).first<{ n: number }>();
+  if (Number(used?.n ?? 0) > 0) throw new InputError("That component is used on a revenue entry.");
+  const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM revenue_components").first<{ n: number }>();
+  if (Number(count?.n ?? 0) <= 1) throw new InputError("Keep at least one revenue component.");
+  const result = await c.env.DB.prepare("DELETE FROM revenue_components WHERE id = ?").bind(id).run();
+  if (!result.meta.changes) throw new InputError("That revenue component is no longer here.", 404);
+  return c.json({ ok: true });
+});
+
+app.post("/api/revenues", async (c) => {
+  const user = c.get("user");
+  const input = await readRevenue(c.env.DB, await jsonObject(c.req.raw));
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    "INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(id, input.componentId, input.amountCents, input.receivedOn, input.note, user.id, new Date().toISOString())
+    .run();
+  const saved = await mustRevenue(c.env.DB, id);
+  await recordActivity(c.env.DB, {
+    kind: "revenue",
+    entityId: id,
+    actorName: user.name,
+    action: "created",
+    detail: createdDetail([
+      { label: "Amount", value: rupees(numberOf(saved.amount_cents)) },
+      { label: "Date", value: calendarDay(saved.received_on) },
+      { label: "Component", value: saved.component_name },
+      { label: "Note", value: clip(saved.note) },
+    ]),
+  });
+  return c.json(revenueJson(saved, await logsFor(c.env.DB, "revenue", id)));
+});
+
+app.patch("/api/revenues/:id", async (c) => {
+  const id = c.req.param("id");
+  const before = await mustRevenue(c.env.DB, id);
+  const input = await readRevenue(c.env.DB, await jsonObject(c.req.raw));
+  await c.env.DB.prepare("UPDATE revenues SET component_id = ?, amount_cents = ?, received_on = ?, note = ? WHERE id = ?")
+    .bind(input.componentId, input.amountCents, input.receivedOn, input.note, id)
+    .run();
+  const saved = await mustRevenue(c.env.DB, id);
+  const detail = await withClosedMonth(
+    c.env.DB,
+    changeDetail([
+      { label: "Amount", before: rupees(numberOf(before.amount_cents)), after: rupees(numberOf(saved.amount_cents)) },
+      { label: "Date", before: calendarDay(before.received_on), after: calendarDay(saved.received_on) },
+      { label: "Component", before: before.component_name, after: saved.component_name },
+      { label: "Note", before: clip(before.note), after: clip(saved.note) },
+    ]),
+    [before.received_on, saved.received_on],
+  );
+  if (detail) {
+    await recordActivity(c.env.DB, { kind: "revenue", entityId: id, actorName: c.get("user").name, action: "updated", detail });
+  }
+  return c.json(revenueJson(saved, await logsFor(c.env.DB, "revenue", id)));
+});
+
+app.post("/api/revenues/:id/review-notes", async (c) => {
+  const id = c.req.param("id");
+  const input = await jsonObject(c.req.raw);
+  await addReviewNote(c.env.DB, c.get("user").name, "revenue", "revenues", id, reviewNote(input.note), "That revenue entry is no longer here.");
+  return c.json(revenueJson(await mustRevenue(c.env.DB, id), await logsFor(c.env.DB, "revenue", id)));
+});
+
+app.patch("/api/revenues/:id/review", async (c) => {
+  const id = c.req.param("id");
+  const input = await jsonObject(c.req.raw);
+  const note = optionalReviewNote(input.note);
+  if (note) await addReviewNote(c.env.DB, c.get("user").name, "revenue", "revenues", id, note, "That revenue entry is no longer here.");
+  await setReviewFlag(c.env.DB, c.get("user").name, "revenue", "revenues", id, reviewChoice(input.needsReview), "That revenue entry is no longer here.");
+  return c.json(revenueJson(await mustRevenue(c.env.DB, id), await logsFor(c.env.DB, "revenue", id)));
+});
+
+app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
+
+export default app;
+
+const EXPENSE_SELECT = `SELECT e.id, e.amount_cents, e.spent_on, e.note, e.category_id, c.name AS category_name,
+  u.name AS entered_by_name, e.created_at, e.receipt_name, e.receipt_type, e.receipt_size, e.needs_review
+  FROM expenses e
+  JOIN expense_categories c ON c.id = e.category_id
+  JOIN users u ON u.id = e.entered_by`;
+
+const INVESTMENT_SELECT = `SELECT i.id, i.amount_cents, i.invested_on, i.note, i.investor_name, i.investor_user_id,
+  u.name AS entered_by_name, i.created_at, i.receipt_name, i.receipt_type, i.receipt_size, i.needs_review
+  FROM investments i
+  JOIN users u ON u.id = i.entered_by`;
+
+const REVENUE_SELECT = `SELECT r.id, r.amount_cents, r.received_on, r.note, r.component_id, c.name AS component_name,
+  u.name AS entered_by_name, r.created_at, r.needs_review
+  FROM revenues r
+  JOIN revenue_components c ON c.id = r.component_id
+  JOIN users u ON u.id = r.entered_by`;
+
+type ExpenseRow = {
+  id: string;
+  amount_cents: number;
+  spent_on: string;
+  note: string;
+  category_id: string;
+  category_name: string;
+  entered_by_name: string;
+  created_at: string;
+  receipt_name: string | null;
+  receipt_type: string | null;
+  receipt_size: number | null;
+  needs_review: number;
+};
+
+type InvestmentRow = {
+  id: string;
+  amount_cents: number;
+  invested_on: string;
+  note: string;
+  investor_name: string;
+  investor_user_id: string | null;
+  entered_by_name: string;
+  created_at: string;
+  receipt_name: string | null;
+  receipt_type: string | null;
+  receipt_size: number | null;
+  needs_review: number;
+};
+
+type RevenueRow = {
+  id: string;
+  amount_cents: number;
+  received_on: string;
+  note: string;
+  component_id: string;
+  component_name: string;
+  entered_by_name: string;
+  created_at: string;
+  needs_review: number;
+};
+
+type NamedRow = { id: string; name: string; entry_count: number };
+
+function reviewChoice(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new InputError("Choose whether this entry needs review.");
+  return value;
+}
+
+function reviewNote(value: unknown): string {
+  if (typeof value !== "string") throw new InputError("Write a note.");
+  const text = value.trim();
+  if (text.length < 2) throw new InputError("Write a note of at least 2 characters.");
+  if (text.length > 500) throw new InputError("Keep the note under 500 characters.");
+  return text;
+}
+
+function optionalReviewNote(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  return reviewNote(value);
+}
+
+async function entryStamp(
+  db: D1Database,
+  table: "expenses" | "investments" | "revenues",
+  id: string,
+  missing: string,
+): Promise<{ flagged: number; day: string }> {
+  const column = table === "expenses" ? "spent_on" : table === "investments" ? "invested_on" : "received_on";
+  const existing = await db
+    .prepare(`SELECT needs_review AS flagged, ${column} AS day FROM ${table} WHERE id = ?`)
+    .bind(id)
+    .first<{ flagged: number; day: string }>();
+  if (!existing) throw new InputError(missing, 404);
+  return existing;
+}
+
+async function addReviewNote(
+  db: D1Database,
+  actorName: string,
+  kind: "expense" | "investment" | "revenue",
+  table: "expenses" | "investments" | "revenues",
+  id: string,
+  note: string,
+  missing: string,
+) {
+  const existing = await entryStamp(db, table, id, missing);
+  if (Number(existing.flagged) !== 1) {
+    await db.prepare(`UPDATE ${table} SET needs_review = 1 WHERE id = ?`).bind(id).run();
+    const detail = await withClosedMonth(db, "Review: Clear → Needs review", [existing.day]);
+    if (detail) await recordActivity(db, { kind, entityId: id, actorName, action: "updated", detail });
+  }
+  const noteDetail = await withClosedMonth(db, `Note: ${note}`, [existing.day]);
+  if (noteDetail) await recordActivity(db, { kind, entityId: id, actorName, action: "updated", detail: noteDetail });
+}
+
+async function setReviewFlag(
+  db: D1Database,
+  actorName: string,
+  kind: "expense" | "investment" | "revenue",
+  table: "expenses" | "investments" | "revenues",
+  id: string,
+  needsReview: boolean,
+  missing: string,
+) {
+  const existing = await entryStamp(db, table, id, missing);
+  const before = Number(existing.flagged) === 1;
+  if (before === needsReview) return;
+  await db.prepare(`UPDATE ${table} SET needs_review = ? WHERE id = ?`).bind(needsReview ? 1 : 0, id).run();
+  const detail = await withClosedMonth(
+    db,
+    changeDetail([{ label: "Review", before: before ? "Needs review" : "Clear", after: needsReview ? "Needs review" : "Clear" }]),
+    [existing.day],
+  );
+  if (detail) await recordActivity(db, { kind, entityId: id, actorName, action: "updated", detail });
+}
+
+function numberOf(value: unknown): number {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function totalOf(result: { results: unknown[] }): number {
+  const row = result.results[0] as { total?: unknown } | undefined;
+  return numberOf(row?.total);
+}
+
+function groupsOf(result: { results: unknown[] }): { name: string; totalCents: number }[] {
+  return result.results.map((item) => {
+    const row = item as { name?: unknown; total_cents?: unknown };
+    return { name: String(row.name ?? ""), totalCents: numberOf(row.total_cents) };
+  });
+}
+
+function expenseJson(row: ExpenseRow, log: ActivityEntry[] = []) {
+  return {
+    id: row.id,
+    amountCents: numberOf(row.amount_cents),
+    spentOn: row.spent_on,
+    note: row.note,
+    categoryId: row.category_id,
+    categoryName: row.category_name,
+    enteredByName: row.entered_by_name,
+    createdAt: row.created_at,
+    receiptName: row.receipt_name,
+    receiptType: row.receipt_type,
+    receiptSize: row.receipt_size == null ? null : numberOf(row.receipt_size),
+    needsReview: Number(row.needs_review) === 1,
+    log,
+  };
+}
+
+type ReceiptFile = {
+  name: string;
+  type: string;
+  size: number;
+  arrayBuffer(): Promise<ArrayBuffer>;
+};
+
+type ReceiptBook = {
+  table: "expenses" | "investments";
+  kind: "expense" | "investment";
+  missing: string;
+  empty: string;
+  folder: string;
+  dateColumn: "spent_on" | "invested_on";
+};
+
+const expenseReceipts: ReceiptBook = {
+  table: "expenses",
+  kind: "expense",
+  missing: "That expense is no longer here.",
+  empty: "That expense has no receipt.",
+  folder: "receipts",
+  dateColumn: "spent_on",
+};
+
+const investmentReceipts: ReceiptBook = {
+  table: "investments",
+  kind: "investment",
+  missing: "That investment is no longer here.",
+  empty: "That investment has no receipt.",
+  folder: "receipts/investments",
+  dateColumn: "invested_on",
+};
+
+async function storeReceipt(c: Context<AppEnv>, book: ReceiptBook) {
+  const id = c.req.param("id");
+  if (!id) throw new InputError(book.missing, 404);
+  const current = await c.env.DB.prepare(`SELECT id, receipt_key, receipt_name, ${book.dateColumn} AS day FROM ${book.table} WHERE id = ?`)
+    .bind(id)
+    .first<{ id: string; receipt_key: string | null; receipt_name: string | null; day: string }>();
+  if (!current) throw new InputError(book.missing, 404);
+  const form = await c.req.formData();
+  const file = receiptFile(form.get("file"));
+  if (!file || file.size < 1) throw new InputError("Choose a receipt file.");
+  if (file.size > 5 * 1024 * 1024) throw new InputError("Receipts must be 5 MB or smaller.");
+  const allowed = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+  if (!allowed.has(file.type)) throw new InputError("Use a JPG, PNG, WEBP, or PDF receipt.");
+  const key = `${book.folder}/${id}/${crypto.randomUUID()}`;
+  await c.env.RECEIPTS.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  try {
+    await c.env.DB.prepare(`UPDATE ${book.table} SET receipt_key = ?, receipt_name = ?, receipt_type = ?, receipt_size = ? WHERE id = ?`)
+      .bind(key, file.name.slice(0, 180), file.type, file.size, id)
+      .run();
+  } catch (error) {
+    await c.env.RECEIPTS.delete(key);
+    throw error;
+  }
+  if (current.receipt_key) await c.env.RECEIPTS.delete(current.receipt_key);
+  const receiptName = file.name.slice(0, 180);
+  const previous = current.receipt_name || "—";
+  const base = current.receipt_key && previous === receiptName ? `Receipt: replaced ${receiptName}` : changeDetail([{ label: "Receipt", before: previous, after: receiptName }]);
+  const detail = await withClosedMonth(c.env.DB, base, [current.day]);
+  if (detail) {
+    await recordActivity(c.env.DB, { kind: book.kind, entityId: id, actorName: c.get("user").name, action: "updated", detail });
+  }
+  return c.json({ receiptName, receiptType: file.type, receiptSize: file.size });
+}
+
+async function openReceipt(c: Context<AppEnv>, book: ReceiptBook) {
+  const id = c.req.param("id");
+  if (!id) throw new InputError(book.missing, 404);
+  const row = await c.env.DB.prepare(`SELECT receipt_key, receipt_name, receipt_type FROM ${book.table} WHERE id = ?`)
+    .bind(id)
+    .first<{ receipt_key: string | null; receipt_name: string | null; receipt_type: string | null }>();
+  if (!row?.receipt_key) throw new InputError(book.empty, 404);
+  const object = await c.env.RECEIPTS.get(row.receipt_key);
+  if (!object) throw new InputError("That receipt file is missing.", 404);
+  const filename = (row.receipt_name ?? "receipt").replace(/[^\w.\- ()]+/g, "_").slice(0, 120);
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": row.receipt_type || object.httpMetadata?.contentType || "application/octet-stream",
+      "Content-Disposition": `inline; filename="${filename}"`,
+      "Cache-Control": "private, max-age=3600",
+    },
+  });
+}
+
+async function clearReceipt(c: Context<AppEnv>, book: ReceiptBook) {
+  const id = c.req.param("id");
+  if (!id) throw new InputError(book.missing, 404);
+  const row = await c.env.DB.prepare(`SELECT receipt_key, receipt_name, ${book.dateColumn} AS day FROM ${book.table} WHERE id = ?`)
+    .bind(id)
+    .first<{ receipt_key: string | null; receipt_name: string | null; day: string }>();
+  if (!row) throw new InputError(book.missing, 404);
+  if (row.receipt_key) {
+    await c.env.RECEIPTS.delete(row.receipt_key);
+    const detail = await withClosedMonth(c.env.DB, `Receipt: removed ${row.receipt_name || "file"}`, [row.day]);
+    if (detail) {
+      await recordActivity(c.env.DB, {
+        kind: book.kind,
+        entityId: id,
+        actorName: c.get("user").name,
+        action: "updated",
+        detail,
+      });
+    }
+  }
+  await c.env.DB.prepare(`UPDATE ${book.table} SET receipt_key = NULL, receipt_name = NULL, receipt_type = NULL, receipt_size = NULL WHERE id = ?`).bind(id).run();
+  return c.json({ ok: true });
+}
+
+function receiptFile(value: unknown): ReceiptFile | null {
+  if (typeof value !== "object" || value === null) return null;
+  const file = value as ReceiptFile;
+  if (typeof file.size !== "number" || typeof file.name !== "string" || typeof file.type !== "string" || typeof file.arrayBuffer !== "function") {
+    return null;
+  }
+  return file;
+}
+
+function optionalDay(value: string | undefined): string | null {
+  if (!value) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new InputError("Choose a valid date.");
+  const [year, month, date] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, date));
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== date) {
+    throw new InputError("Choose a valid date.");
+  }
+  return value;
+}
+
+function investmentJson(row: InvestmentRow, log: ActivityEntry[] = []) {
+  return {
+    id: row.id,
+    amountCents: numberOf(row.amount_cents),
+    investedOn: row.invested_on,
+    note: row.note,
+    investorName: row.investor_name,
+    investorUserId: row.investor_user_id,
+    enteredByName: row.entered_by_name,
+    createdAt: row.created_at,
+    receiptName: row.receipt_name,
+    receiptType: row.receipt_type,
+    receiptSize: row.receipt_size == null ? null : numberOf(row.receipt_size),
+    needsReview: Number(row.needs_review) === 1,
+    log,
+  };
+}
+
+function revenueJson(row: RevenueRow, log: ActivityEntry[] = []) {
+  return {
+    id: row.id,
+    amountCents: numberOf(row.amount_cents),
+    receivedOn: row.received_on,
+    note: row.note,
+    componentId: row.component_id,
+    componentName: row.component_name,
+    enteredByName: row.entered_by_name,
+    createdAt: row.created_at,
+    needsReview: Number(row.needs_review) === 1,
+    log,
+  };
+}
+
+async function listCategories(db: D1Database): Promise<{ id: string; name: string; entryCount: number }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT c.id, c.name, COUNT(e.id) AS entry_count
+       FROM expense_categories c
+       LEFT JOIN expenses e ON e.category_id = c.id
+       GROUP BY c.id
+       ORDER BY c.sort_order, c.name`,
+    )
+    .all<NamedRow>();
+  return results.map((row) => ({ id: row.id, name: row.name, entryCount: numberOf(row.entry_count) }));
+}
+
+async function listComponents(db: D1Database): Promise<{ id: string; name: string; entryCount: number }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT c.id, c.name, COUNT(r.id) AS entry_count
+       FROM revenue_components c
+       LEFT JOIN revenues r ON r.component_id = c.id
+       GROUP BY c.id
+       ORDER BY c.sort_order, c.name`,
+    )
+    .all<NamedRow>();
+  return results.map((row) => ({ id: row.id, name: row.name, entryCount: numberOf(row.entry_count) }));
+}
+
+async function readExpense(db: D1Database, input: Record<string, unknown>) {
+  const categoryId = requiredId(input.categoryId, "Choose a type of expense.");
+  const category = await db.prepare("SELECT id FROM expense_categories WHERE id = ?").bind(categoryId).first();
+  if (!category) throw new InputError("Choose a type of expense.");
+  return {
+    categoryId,
+    amountCents: moneyCents(input.amount),
+    spentOn: day(input.spentOn, "date"),
+    note: noteOf(input.note),
+  };
+}
+
+async function mustExpense(db: D1Database, id: string): Promise<ExpenseRow> {
+  const row = await db.prepare(`${EXPENSE_SELECT} WHERE e.id = ?`).bind(id).first<ExpenseRow>();
+  if (!row) throw new InputError("That expense is no longer here.", 404);
+  return row;
+}
+
+async function readInvestment(db: D1Database, input: Record<string, unknown>) {
+  let investorName = "";
+  let investorUserId: string | null = null;
+  const rawId = input.investorUserId;
+  if (typeof rawId === "string" && rawId.trim()) {
+    const partner = await db.prepare("SELECT id, name FROM users WHERE id = ?").bind(rawId.trim()).first<{ id: string; name: string }>();
+    if (!partner) throw new InputError("Choose a partner.");
+    investorName = partner.name;
+    investorUserId = partner.id;
+  } else {
+    investorName = personName(input.investorName, "Investor name");
+    const matches = await db
+      .prepare("SELECT id, name FROM users WHERE name = ? COLLATE NOCASE")
+      .bind(investorName)
+      .all<{ id: string; name: string }>();
+    const match = matches.results.length === 1 ? matches.results[0] : undefined;
+    if (match) {
+      investorName = match.name;
+      investorUserId = match.id;
+    }
+  }
+  return {
+    investorName,
+    investorUserId,
+    amountCents: moneyCents(input.amount),
+    investedOn: day(input.investedOn, "date"),
+    note: noteOf(input.note),
+  };
+}
+
+async function mustInvestment(db: D1Database, id: string): Promise<InvestmentRow> {
+  const row = await db.prepare(`${INVESTMENT_SELECT} WHERE i.id = ?`).bind(id).first<InvestmentRow>();
+  if (!row) throw new InputError("That investment is no longer here.", 404);
+  return row;
+}
+
+async function readRevenue(db: D1Database, input: Record<string, unknown>) {
+  const componentId = requiredId(input.componentId, "Choose a revenue component.");
+  const component = await db.prepare("SELECT id FROM revenue_components WHERE id = ?").bind(componentId).first();
+  if (!component) throw new InputError("Choose a revenue component.");
+  return {
+    componentId,
+    amountCents: moneyCents(input.amount),
+    receivedOn: day(input.receivedOn, "date"),
+    note: noteOf(input.note),
+  };
+}
+
+async function mustRevenue(db: D1Database, id: string): Promise<RevenueRow> {
+  const row = await db.prepare(`${REVENUE_SELECT} WHERE r.id = ?`).bind(id).first<RevenueRow>();
+  if (!row) throw new InputError("That revenue entry is no longer here.", 404);
+  return row;
+}
