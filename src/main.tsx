@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider } from "./auth";
 import { App } from "./App";
+import { PullRefresh } from "./PullRefresh";
 import "./styles.css";
 
 const root = document.getElementById("root");
@@ -12,7 +13,9 @@ createRoot(root).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <App />
+        <PullRefresh>
+          <App />
+        </PullRefresh>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

@@ -7,11 +7,13 @@ export function BalanceSheet({
   capitalCents,
   surplusCents,
   partners,
+  assets,
 }: {
   cashCents: number;
   capitalCents: number;
   surplusCents: number;
   partners: PartnerLine[];
+  assets?: { count: number; costCents: number; bookCents: number };
 }) {
   return (
     <section className="panel">
@@ -21,6 +23,15 @@ export function BalanceSheet({
         {surplusCents < 0 ? "minus a deficit of" : "plus a surplus of"} <b>{money(Math.abs(surplusCents))}</b>.
       </p>
       <p className="sheet-note">Cash is everything invested, plus revenue, minus expenses, through the end of this period.</p>
+      {assets && assets.count > 0 ? (
+        <div className="sheet-line asset-line">
+          <span>
+            Assets register · {assets.count} {assets.count === 1 ? "item" : "items"} · cost {money(assets.costCents)}
+            <small>Book value after straight-line wear. Bought with expenses already counted above, so it is shown beside cash, not added to it.</small>
+          </span>
+          <b>{money(assets.bookCents)}</b>
+        </div>
+      ) : null}
       {partners.length > 0 ? (
         <ul className="partner-pills">
           {partners.map((partner, index) => (

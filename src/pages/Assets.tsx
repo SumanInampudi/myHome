@@ -1,0 +1,228 @@
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { api, ApiError } from "../api";
+import { Banner, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { entryHref } from "../entryLinks";
+import { formatDate, money, paiseToInput, todayISO } from "../format";
+import { useLoad } from "../useLoad";
+
+type Asset = {
+  id: string;
+  name: string;
+  purchasedOn: string;
+  costCents: number;
+  lifeMonths: number | null;
+  note: string;
+  expenseId: string | null;
+  expenseLabel: string | null;
+  createdByName: string;
+  bookCents: number;
+  monthlyCents: number;
+};
+
+type AssetPage = {
+  today: string;
+  assets: Asset[];
+  costCents: number;
+  bookCents: number;
+  expenseOptions: { id: string; spentOn: string; amountCents: number; note: string; categoryName: string }[];
+};
+
+export function Assets() {
+  const { data, error, loading, reload } = useLoad(() => api<AssetPage>("/api/assets"));
+  const [editing, setEditing] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [purchasedOn, setPurchasedOn] = useState(todayISO);
+  const [cost, setCost] = useState("");
+  const [lifeMonths, setLifeMonths] = useState("");
+  const [note, setNote] = useState("");
+  const [expenseId, setExpenseId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  useTitle("Assets · EvLeaf");
+
+  function reset() {
+    setEditing(null);
+    setOpen(false);
+    setName("");
+    setPurchasedOn(todayISO());
+    setCost("");
+    setLifeMonths("");
+    setNote("");
+    setExpenseId("");
+    setFormError("");
+  }
+
+  function beginEdit(asset: Asset) {
+    setEditing(asset.id);
+    setOpen(true);
+    setName(asset.name);
+    setPurchasedOn(asset.purchasedOn);
+    setCost(paiseToInput(asset.costCents));
+    setLifeMonths(asset.lifeMonths ? String(asset.lifeMonths) : "");
+    setNote(asset.note);
+    setExpenseId(asset.expenseId ?? "");
+    setFormError("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function pickExpense(id: string) {
+    setExpenseId(id);
+    const option = data?.expenseOptions.find((row) => row.id === id);
+    if (!option) return;
+    if (!cost) setCost(paiseToInput(option.amountCents));
+    if (!name && option.note) setName(option.note.slice(0, 80));
+    setPurchasedOn(option.spentOn);
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setFormError("");
+    try {
+      await api(editing ? `/api/assets/${editing}` : "/api/assets", {
+        method: editing ? "PATCH" : "POST",
+        body: JSON.stringify({ name, purchasedOn, cost, lifeMonths, note, expenseId }),
+      });
+      reset();
+      await reload();
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : "Could not save that asset.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(asset: Asset) {
+    if (!window.confirm(`Remove “${asset.name}” from the asset register? Expenses are not changed.`)) return;
+    try {
+      await api(`/api/assets/${asset.id}`, { method: "DELETE" });
+      await reload();
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : "Could not remove that asset.");
+    }
+  }
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="Assets"
+        lede={
+          data
+            ? `${data.assets.length} assets · cost ${money(data.costCents)} · book value today ${money(data.bookCents)}. Value falls in a straight line over the useful life.`
+            : "Chargers, equipment, and anything that lasts."
+        }
+        action={
+          <Button
+            tone="primary"
+            onClick={() => {
+              reset();
+              setOpen(true);
+            }}
+            disabled={open && !editing}
+          >
+            <Icon name="plus" /> New asset
+          </Button>
+        }
+      />
+      {error ? <Banner tone="error">{error}</Banner> : null}
+      {formError ? <Banner tone="error">{formError}</Banner> : null}
+      {open ? (
+        <section className="panel">
+          <h2>{editing ? "Edit asset" : "New asset"}</h2>
+          <form className="form-grid" onSubmit={(event) => void onSubmit(event)}>
+            <Field label="Bought with expense (optional)" wide>
+              <select value={expenseId} onChange={(event) => pickExpense(event.target.value)}>
+                <option value="">Not linked</option>
+                {data?.expenseOptions.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {formatDate(row.spentOn)} · {row.categoryName} · {money(row.amountCents)}
+                    {row.note ? ` · ${row.note.slice(0, 40)}` : ""}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Name">
+              <input required minLength={2} maxLength={80} placeholder="DC fast charger" value={name} onChange={(event) => setName(event.target.value)} />
+            </Field>
+            <Field label="Purchase date">
+              <IndianDateInput required label="Purchase date" value={purchasedOn} onChange={setPurchasedOn} />
+            </Field>
+            <Field label="Cost (INR)">
+              <RupeeInput required className="" aria-label="Cost in rupees" value={cost} onChange={setCost} />
+            </Field>
+            <Field label="Useful life (months)">
+              <input inputMode="numeric" placeholder="Optional, like 60" value={lifeMonths} onChange={(event) => setLifeMonths(event.target.value)} />
+            </Field>
+            <Field label="Note" wide>
+              <input maxLength={400} placeholder="Optional" value={note} onChange={(event) => setNote(event.target.value)} />
+            </Field>
+            <div className="form-actions">
+              <Button tone="primary" type="submit" disabled={saving}>
+                {saving ? "Saving…" : "Save asset"}
+              </Button>
+              <Button onClick={reset}>Cancel</Button>
+            </div>
+          </form>
+        </section>
+      ) : null}
+      {loading && !data ? <p className="empty">Loading assets…</p> : null}
+      {data && data.assets.length === 0 && !open ? <p className="empty">No assets yet.</p> : null}
+      {data && data.assets.length > 0 ? (
+        <div className="table-card panel compact-card">
+          <table className="ledger compact">
+            <thead>
+              <tr>
+                <th>Asset</th>
+                <th>Bought</th>
+                <th>Life</th>
+                <th className="amount">Cost</th>
+                <th className="amount">Book value</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {data.assets.map((asset) => (
+                <tr key={asset.id}>
+                  <td data-label="Asset">
+                    {asset.name}
+                    {asset.expenseId ? (
+                      <span className="note">
+                        <Link className="text-link" to={entryHref("expense", asset.expenseId)}>
+                          {asset.expenseLabel ? `Expense: ${asset.expenseLabel.replace(/(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1")}` : "Linked expense"}
+                        </Link>
+                      </span>
+                    ) : null}
+                    {asset.note ? <span className="note">{asset.note}</span> : null}
+                  </td>
+                  <td data-label="Bought">{formatDate(asset.purchasedOn)}</td>
+                  <td data-label="Life">{asset.lifeMonths ? `${asset.lifeMonths} months · ${money(asset.monthlyCents)}/month` : "Kept at cost"}</td>
+                  <td className="amount" data-label="Cost">
+                    {money(asset.costCents)}
+                  </td>
+                  <td className="amount" data-label="Book value">
+                    {money(asset.bookCents)}
+                    <span className="share-track" aria-hidden="true">
+                      <i style={{ width: `${asset.costCents ? (asset.bookCents / asset.costCents) * 100 : 0}%` }} />
+                    </span>
+                  </td>
+                  <td className="actions" data-label="">
+                    <div className="row-actions">
+                      <button className="icon-btn" type="button" aria-label={`Edit ${asset.name}`} onClick={() => beginEdit(asset)}>
+                        <Icon name="pencil" />
+                      </button>
+                      <button className="icon-btn danger" type="button" aria-label={`Remove ${asset.name}`} onClick={() => void remove(asset)}>
+                        <Icon name="trash" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -1,5 +1,21 @@
-import { memo, useEffect, useState, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import { formatDate, parseIndianDate } from "../../format";
+import {
+  forwardRef,
+  memo,
+  useEffect,
+  useState,
+  type InputHTMLAttributes,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from "react";
+import {
+  caretFromMoneyIndex,
+  formatDate,
+  formatIndianMoneyInput,
+  moneyCaretIndex,
+  parseIndianDate,
+  rupeesInWordsFromInput,
+  sanitizeMoneyInput,
+} from "../../format";
 import { Field } from "./Field";
 import { Icon } from "./Icon";
 
@@ -15,6 +31,55 @@ export const TextArea = memo(function TextArea(props: TextareaHTMLAttributes<HTM
   return <textarea {...props} />;
 });
 
+/** Amount entry with Indian commas and live rupees-in-words. `value`/`onChange` stay clean (no commas). */
+export const RupeeInput = forwardRef<
+  HTMLInputElement,
+  {
+    value: string;
+    onChange: (value: string) => void;
+    className?: string;
+    required?: boolean;
+    placeholder?: string;
+    "aria-label"?: string;
+  }
+>(function RupeeInput(
+  { value, onChange, className = "money", required = false, placeholder = "0.00", "aria-label": ariaLabel = "Amount in rupees" },
+  ref,
+) {
+  const display = formatIndianMoneyInput(value);
+  const words = rupeesInWordsFromInput(value);
+
+  return (
+    <div className="rupee-in">
+      <input
+        ref={ref}
+        className={className}
+        inputMode="decimal"
+        required={required}
+        aria-label={ariaLabel}
+        placeholder={placeholder}
+        value={display}
+        onChange={(event) => {
+          const input = event.target;
+          const caret = moneyCaretIndex(input.value, input.selectionStart);
+          const next = sanitizeMoneyInput(input.value);
+          onChange(next);
+          requestAnimationFrame(() => {
+            const formatted = formatIndianMoneyInput(next);
+            const pos = caretFromMoneyIndex(formatted, caret);
+            input.setSelectionRange(pos, pos);
+          });
+        }}
+      />
+      {words ? (
+        <span className="rupee-words" aria-live="polite">
+          {words}
+        </span>
+      ) : null}
+    </div>
+  );
+});
+
 export const MoneyField = memo(function MoneyField({
   value,
   onChange,
@@ -24,7 +89,7 @@ export const MoneyField = memo(function MoneyField({
 }) {
   return (
     <Field label="Amount (INR)">
-      <TextInput inputMode="decimal" required placeholder="0.00" value={value} onChange={(event) => onChange(event.target.value)} />
+      <RupeeInput required value={value} onChange={onChange} className="" />
     </Field>
   );
 });

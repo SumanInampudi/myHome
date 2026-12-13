@@ -1,80 +1,164 @@
 import { useMemo, useState } from "react";
 import { api } from "../api";
-import { BalanceSheet } from "../components/reports/BalanceSheet";
-import { IncomeStatement } from "../components/reports/IncomeStatement";
-import { MonthTable } from "../components/reports/MonthTable";
-import { TrendChart } from "../components/reports/TrendChart";
-import { MonthSheet } from "../components/reports/MonthSheet";
-import { PeriodPicker, type PeriodId } from "../components/reports/PeriodPicker";
+import { DayTransactions } from "../components/reports/DayTransactions";
+import { ExpenseReports } from "../components/reports/ExpenseReports";
+import { PeriodPicker, periodBounds, type PeriodId } from "../components/reports/PeriodPicker";
+import { RevenueReports } from "../components/reports/RevenueReports";
+import { buildTrend, chooseTrendGrain, trendTitle } from "../components/reports/reportMath";
 import { Banner, Boot, Button, PageHeader, useTitle } from "../components/ui";
-import { monthStartISO, todayISO, yearStartISO } from "../format";
+import { money, monthStartISO, todayISO } from "../format";
+import type { Expense, Revenue } from "../types";
 import { useLoad } from "../useLoad";
 
-type Report = {
-  balance: {
-    cashCents: number;
-    capitalCents: number;
-    surplusCents: number;
-    partners: { name: string; totalCents: number }[];
-  };
-  income: {
-    revenueCents: number;
-    expensesCents: number;
-    netCents: number;
-    byCategory: { name: string; totalCents: number }[];
-    byComponent: { name: string; totalCents: number }[];
-  };
-  months: { month: string; revenueCents: number; expensesCents: number; investedCents: number }[];
+type ReportMenu = "trend" | "expenses" | "revenue" | "today";
+
+const MENU_LEDE: Record<ReportMenu, string> = {
+  trend: "In and out by day or month, matching the period you pick.",
+  expenses: "Slice expenses by type, payment, and period grain.",
+  revenue: "Slice revenue by component, period grain, and weekday.",
+  today: "Scan today’s books activity, or step back a day at a time.",
 };
 
-function bounds(period: PeriodId, from: string, to: string): { from?: string; to?: string } {
-  if (period === "month") return { from: monthStartISO(), to: todayISO() };
-  if (period === "year") return { from: yearStartISO(), to: todayISO() };
-  if (period === "custom") return { from, to };
-  return {};
-}
-
 export function Reports() {
-  const [period, setPeriod] = useState<PeriodId>("all");
+  const [menu, setMenu] = useState<ReportMenu>("trend");
+  const [period, setPeriod] = useState<PeriodId>("week");
   const [from, setFrom] = useState(monthStartISO);
   const [to, setTo] = useState(todayISO);
-  const query = useMemo(() => {
-    const range = bounds(period, from, to);
-    const params = new URLSearchParams();
-    if (range.from) params.set("from", range.from);
-    if (range.to) params.set("to", range.to);
-    const text = params.toString();
-    return text ? `/api/reports?${text}` : "/api/reports";
-  }, [period, from, to]);
-  const { data, error, loading, reload } = useLoad(() => api<Report>(query), query);
+  const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
+  const expenses = useLoad(() => api<{ entries: Expense[] }>("/api/expenses"));
+  const revenues = useLoad(() => api<{ entries: Revenue[] }>("/api/revenues"));
   useTitle("Reports · EvLeaf");
 
+  const outDated = useMemo(() => {
+    return (expenses.data?.entries ?? [])
+      .filter((entry) => (!range.from || entry.spentOn >= range.from) && (!range.to || entry.spentOn <= range.to))
+      .map((entry) => ({ date: entry.spentOn, amountCents: entry.amountCents }));
+  }, [expenses.data?.entries, range.from, range.to]);
+
+  const inDated = useMemo(() => {
+    return (revenues.data?.entries ?? [])
+      .filter((entry) => (!range.from || entry.receivedOn >= range.from) && (!range.to || entry.receivedOn <= range.to))
+      .map((entry) => ({ date: entry.receivedOn, amountCents: entry.amountCents }));
+  }, [revenues.data?.entries, range.from, range.to]);
+
+  const grain = useMemo(
+    () => chooseTrendGrain(period, [...outDated, ...inDated].map((row) => row.date), range.from, range.to),
+    [period, outDated, inDated, range.from, range.to],
+  );
+
+  const chart = useMemo(() => {
+    const outTrend = buildTrend(outDated, grain, range.from, range.to);
+    const inTrend = buildTrend(inDated, grain, range.from, range.to);
+    const outMap = new Map(outTrend.map((row) => [row.key, row]));
+    const inMap = new Map(inTrend.map((row) => [row.key, row.totalCents]));
+    const keys = [...new Set([...outTrend.map((row) => row.key), ...inTrend.map((row) => row.key)])].sort();
+    return keys
+      .map((key) => {
+        const expensesCents = outMap.get(key)?.totalCents ?? 0;
+        const revenueCents = inMap.get(key) ?? 0;
+        const label = outMap.get(key)?.label ?? inTrend.find((row) => row.key === key)?.label ?? key;
+        return { key, label, revenueCents, expensesCents, netCents: revenueCents - expensesCents };
+      })
+      .filter((row) => row.revenueCents > 0 || row.expensesCents > 0);
+  }, [outDated, inDated, grain, range.from, range.to]);
+
+  const peak = Math.max(...chart.flatMap((row) => [row.revenueCents, row.expensesCents]), 1);
+  const copy = trendTitle(grain);
+  const loading = (expenses.loading && !expenses.data) || (revenues.loading && !revenues.data);
+  const error = expenses.error || revenues.error;
+
+  function reload() {
+    void expenses.reload();
+    void revenues.reload();
+  }
+
   return (
-    <div className="page">
-      <div className="print-hide">
-        <PageHeader title="Reports" lede="What came in, what went out, and the cash left. Dates follow India Standard Time." />
+    <div className="page reports-story">
+      <PageHeader title="Reports" lede={MENU_LEDE[menu]} />
+
+      <div className="report-menu" role="tablist" aria-label="Report views">
+        <Button pressed={menu === "trend"} onClick={() => setMenu("trend")}>
+          In & out
+        </Button>
+        <Button pressed={menu === "expenses"} onClick={() => setMenu("expenses")}>
+          Expense Reports
+        </Button>
+        <Button pressed={menu === "revenue"} onClick={() => setMenu("revenue")}>
+          Revenue Reports
+        </Button>
+        <Button pressed={menu === "today"} onClick={() => setMenu("today")}>
+          Today’s transactions
+        </Button>
+      </div>
+
+      {menu !== "today" ? (
         <PeriodPicker period={period} from={from} to={to} onPeriod={setPeriod} onFrom={setFrom} onTo={setTo} />
-      </div>
-      <MonthSheet />
-      <div className="print-hide">
-        {loading && !data ? <Boot inline label="Loading the report…" /> : null}
-        {error ? (
-          <>
-            <Banner tone="error">{error}</Banner>
-            <Button onClick={() => void reload()}>Try again</Button>
-          </>
-        ) : null}
-        {data ? (
-          <>
-            <IncomeStatement {...data.income} />
-            <div className="stack-gap">
-              <TrendChart rows={data.months} />
-              <BalanceSheet {...data.balance} />
-              <MonthTable rows={data.months} />
-            </div>
-          </>
-        ) : null}
-      </div>
+      ) : null}
+
+      {menu === "expenses" ? (
+        <ExpenseReports period={period} from={from} to={to} />
+      ) : menu === "revenue" ? (
+        <RevenueReports period={period} from={from} to={to} />
+      ) : menu === "today" ? (
+        <DayTransactions />
+      ) : (
+        <>
+          {loading ? <Boot inline label="Loading the report…" /> : null}
+          {error ? (
+            <>
+              <Banner tone="error">{error}</Banner>
+              <Button onClick={reload}>Try again</Button>
+            </>
+          ) : null}
+
+          {!loading ? (
+            <section className="story-panel">
+              <h2>{copy.heading}</h2>
+              <p className="story-lede">
+                {grain === "day"
+                  ? "Each date shows what came in and what went out."
+                  : grain === "month"
+                    ? "Each month shows what came in and what went out."
+                    : "Green came in. Soft red went out. The number under each bar is what you kept."}
+              </p>
+              {chart.length === 0 ? (
+                <p className="empty">No activity in this period yet.</p>
+              ) : (
+                <>
+                  <div className="story-trend story-turn" key={`${period}-${grain}`} role="img" aria-label={copy.heading}>
+                    {chart.map((row) => (
+                      <div className="story-trend-col" key={row.key}>
+                        <div className="story-trend-bars">
+                          <i
+                            className="in"
+                            style={{ height: `${Math.max(row.revenueCents > 0 ? 6 : 0, (row.revenueCents / peak) * 100)}%` }}
+                            title={`In ${money(row.revenueCents)}`}
+                          />
+                          <i
+                            className="out"
+                            style={{ height: `${Math.max(row.expensesCents > 0 ? 6 : 0, (row.expensesCents / peak) * 100)}%` }}
+                            title={`Out ${money(row.expensesCents)}`}
+                          />
+                        </div>
+                        <span>{row.label}</span>
+                        <b className={row.netCents < 0 ? "down" : "in"}>{money(row.netCents)}</b>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mix-key">
+                    <span>
+                      <i className="in" /> In
+                    </span>
+                    <span>
+                      <i className="out" /> Out
+                    </span>
+                  </div>
+                </>
+              )}
+            </section>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

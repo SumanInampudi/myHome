@@ -17,8 +17,8 @@
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "evleaf",
-			"database_id": "1a5cd804-8a4a-4c34-9fb1-0125785f835e",
+			"database_name": "evleaf-apac",
+			"database_id": "8f20bd5a-c979-4eed-ac01-02ecc73a73bd",
 			"migrations_dir": "migrations"
 		}
 	],

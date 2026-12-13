@@ -1,16 +1,39 @@
 import { Icon } from "../ui/Icon";
 
+export function LockControl({ locked, onLock, pop }: { locked?: boolean; onLock?: () => void; pop?: boolean }) {
+  if (locked) {
+    return (
+      <span className={pop ? "icon-btn locked-only lock-pop" : "icon-btn locked-only"} title="Locked" aria-label="Locked">
+        <Icon name="lock" />
+      </span>
+    );
+  }
+  if (!onLock) return null;
+  return (
+    <button className="icon-btn" type="button" aria-label="Lock" title="Lock" onClick={onLock}>
+      <Icon name="lock" />
+    </button>
+  );
+}
+
 export function RowActions({
   onEdit,
   needsReview,
   onReview,
+  locked,
+  onLock,
+  pop,
 }: {
   onEdit: () => void;
   needsReview: boolean;
   onReview: () => void;
+  locked?: boolean;
+  onLock?: () => void;
+  pop?: boolean;
 }) {
   return (
     <div className="row-actions">
+      <LockControl locked={locked} onLock={onLock} pop={pop} />
       <button
         className={needsReview ? "icon-btn flagged" : "icon-btn"}
         type="button"
@@ -21,9 +44,11 @@ export function RowActions({
       >
         <Icon name="flag" />
       </button>
-      <button className="icon-btn" type="button" aria-label="Edit" onClick={onEdit}>
-        <Icon name="pencil" />
-      </button>
+      {locked ? null : (
+        <button className="icon-btn" type="button" aria-label="Edit" onClick={onEdit}>
+          <Icon name="pencil" />
+        </button>
+      )}
     </div>
   );
 }

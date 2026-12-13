@@ -8,7 +8,7 @@
     "preview": "vite preview",
     "check": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "deploy": "npm run build && wrangler deploy",
-    "db:apply:remote": "wrangler d1 migrations apply evleaf --remote"
+    "db:apply:remote": "wrangler d1 migrations apply evleaf-apac --remote"
   },
   "dependencies": {
     "hono": "^4.10.7",

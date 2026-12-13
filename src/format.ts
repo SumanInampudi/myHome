@@ -16,6 +16,125 @@ export function paiseToInput(paise: number): string {
   return (paise / 100).toFixed(2);
 }
 
+/** Strip currency noise; keep digits and at most one decimal (2 places). */
+export function sanitizeMoneyInput(raw: string): string {
+  let text = raw.replace(/[₹,\s]/g, "").replace(/[^\d.]/g, "");
+  const dot = text.indexOf(".");
+  if (dot !== -1) {
+    text = `${text.slice(0, dot + 1)}${text.slice(dot + 1).replace(/\./g, "")}`;
+    const [whole, fraction = ""] = text.split(".");
+    text = `${whole.slice(0, 10)}.${fraction.slice(0, 2)}`;
+  } else {
+    text = text.slice(0, 10);
+  }
+  if (text === ".") return "0.";
+  return text;
+}
+
+/** Group an integer string with Indian commas: 12,34,567. */
+export function groupIndianDigits(digits: string): string {
+  const cleaned = digits.replace(/\D/g, "");
+  if (!cleaned) return "";
+  if (cleaned.length <= 3) return cleaned;
+  const last3 = cleaned.slice(-3);
+  let rest = cleaned.slice(0, -3);
+  const chunks: string[] = [];
+  while (rest.length > 2) {
+    chunks.unshift(rest.slice(-2));
+    rest = rest.slice(0, -2);
+  }
+  if (rest) chunks.unshift(rest);
+  return `${chunks.join(",")},${last3}`;
+}
+
+/** Display form of a clean amount string (e.g. 100000.5 → 1,00,000.5). */
+export function formatIndianMoneyInput(clean: string): string {
+  if (!clean) return "";
+  const endsWithDot = clean.endsWith(".");
+  const [rawWhole, fraction] = clean.split(".");
+  const whole = rawWhole.replace(/^0+(?=\d)/, "") || (fraction !== undefined ? "0" : "");
+  if (!whole && fraction === undefined) return "";
+  const grouped = groupIndianDigits(whole || "0");
+  if (fraction !== undefined) return endsWithDot && fraction === "" ? `${grouped}.` : `${grouped}.${fraction}`;
+  return grouped;
+}
+
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+const TEENS = ["Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+function underHundred(n: number): string {
+  if (n < 10) return ONES[n];
+  if (n < 20) return TEENS[n - 10];
+  const ten = Math.floor(n / 10);
+  const one = n % 10;
+  return one ? `${TENS[ten]} ${ONES[one]}` : TENS[ten];
+}
+
+function underThousand(n: number): string {
+  if (n < 100) return underHundred(n);
+  const hundred = Math.floor(n / 100);
+  const rest = n % 100;
+  return rest ? `${ONES[hundred]} Hundred ${underHundred(rest)}` : `${ONES[hundred]} Hundred`;
+}
+
+/** Indian scale words for a non-negative integer (crore / lakh / thousand). */
+export function indianNumberWords(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return "";
+  const n = Math.floor(value);
+  if (n === 0) return "Zero";
+  if (n > 999_99_99_999) return "";
+
+  const crore = Math.floor(n / 1_00_00_000);
+  const lakh = Math.floor((n % 1_00_00_000) / 1_00_000);
+  const thousand = Math.floor((n % 1_00_000) / 1_000);
+  const rest = n % 1_000;
+  const parts: string[] = [];
+  if (crore) parts.push(`${underThousand(crore)} Crore`);
+  if (lakh) parts.push(`${underHundred(lakh)} Lakh`);
+  if (thousand) parts.push(`${underHundred(thousand)} Thousand`);
+  if (rest) parts.push(underThousand(rest));
+  return parts.join(" ");
+}
+
+/** "One Thousand Rupees" / "One Thousand Rupees and Fifty Paise" from a clean input string. */
+export function rupeesInWordsFromInput(clean: string): string {
+  const text = sanitizeMoneyInput(clean);
+  if (!text || text === "0" || text === "0." || text === "0.0" || text === "0.00") return "";
+  const [wholeText, fraction = ""] = text.split(".");
+  const rupees = Number(wholeText || "0");
+  const paise = fraction === "" ? 0 : Number(fraction.padEnd(2, "0").slice(0, 2));
+  if (!Number.isFinite(rupees) || rupees < 0) return "";
+  if (rupees === 0 && paise === 0) return "";
+
+  const rupeeWords =
+    rupees === 0 ? "Zero Rupees" : `${indianNumberWords(rupees)} ${rupees === 1 ? "Rupee" : "Rupees"}`;
+  if (!paise) return rupeeWords;
+  return `${rupeeWords} and ${indianNumberWords(paise)} ${paise === 1 ? "Paisa" : "Paise"}`;
+}
+
+/** Count digits + decimal point before caret so reformatting can restore it. */
+export function moneyCaretIndex(text: string, caret: number | null): number {
+  const end = caret == null ? text.length : Math.max(0, Math.min(caret, text.length));
+  let count = 0;
+  for (let i = 0; i < end; i++) {
+    if (/\d/.test(text[i]) || text[i] === ".") count += 1;
+  }
+  return count;
+}
+
+export function caretFromMoneyIndex(formatted: string, index: number): number {
+  if (index <= 0) return 0;
+  let count = 0;
+  for (let i = 0; i < formatted.length; i++) {
+    if (/\d/.test(formatted[i]) || formatted[i] === ".") {
+      count += 1;
+      if (count >= index) return i + 1;
+    }
+  }
+  return formatted.length;
+}
+
 export function istParts(date = new Date()): { year: string; month: string; day: string } {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: IST,
@@ -30,6 +149,21 @@ export function istParts(date = new Date()): { year: string; month: string; day:
 export function todayISO(): string {
   const { year, month, day } = istParts();
   return `${year}-${month}-${day}`;
+}
+
+/** Shift a YYYY-MM-DD calendar day by whole days (UTC-safe for date-only strings). */
+export function shiftISODate(iso: string, deltaDays: number): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+}
+
+/** Monday of the week that contains a YYYY-MM-DD calendar day. */
+export function weekStartOfISO(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const offset = weekday === 0 ? 6 : weekday - 1;
+  return shiftISODate(iso, -offset);
 }
 
 /** Monday of the current IST week, as YYYY-MM-DD. */

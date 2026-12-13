@@ -5,9 +5,24 @@ import activitySql from "../migrations/0003_activity.sql?raw";
 import reviewSql from "../migrations/0004_review.sql?raw";
 import investmentReceiptSql from "../migrations/0005_investment_receipts.sql?raw";
 import monthCloseSql from "../migrations/0006_month_closes.sql?raw";
+import vendorTaxSql from "../migrations/0007_vendor_tax.sql?raw";
+import settlementSql from "../migrations/0008_settlements.sql?raw";
+import billSql from "../migrations/0009_bills.sql?raw";
+import chargingSql from "../migrations/0010_charging.sql?raw";
+import budgetSql from "../migrations/0011_budgets.sql?raw";
+import capitalCallSql from "../migrations/0012_capital_calls.sql?raw";
+import assetSql from "../migrations/0013_assets.sql?raw";
+import paymentMethodSql from "../migrations/0014_payment_method.sql?raw";
+import investmentLockSql from "../migrations/0015_investment_lock.sql?raw";
+import ledgerLockSql from "../migrations/0016_ledger_lock.sql?raw";
+import schemaFlagsSql from "../migrations/0017_schema_flags.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
+import { buildDigest, registerBooks } from "./books";
 import { InputError } from "./errors";
+import { assetTotals, capitalOwed, registerMoney, settleSnapshot } from "./money";
+import { mondayOf, taxLabel, taxTagOf } from "./pure";
+import { billsNeedingAction, chargingStats, registerStation } from "./station";
 import {
   attentionItems,
   buildMonthSheet,
@@ -18,9 +33,10 @@ import {
   repeatIds,
   repeatLastMonthExpenses,
   setMonthClosed,
+  shiftMonth,
   withClosedMonth,
 } from "./months";
-import { buildReport, monthSnapshot } from "./reports";
+import { buildReport, istToday, monthSnapshot } from "./reports";
 import type { AppEnv } from "./types";
 import {
   day,
@@ -71,6 +87,18 @@ function ensureDb(db: D1Database): Promise<void> {
       .then(() => applyScript(db, reviewSql))
       .then(() => applyScript(db, investmentReceiptSql))
       .then(() => applyScript(db, monthCloseSql))
+      .then(() => applyScript(db, vendorTaxSql))
+      .then(() => applyScript(db, settlementSql))
+      .then(() => applyScript(db, billSql))
+      .then(() => applyScript(db, chargingSql))
+      .then(() => applyScript(db, budgetSql))
+      .then(() => applyScript(db, capitalCallSql))
+      .then(() => applyScript(db, assetSql))
+      .then(() => applyScript(db, paymentMethodSql))
+      .then(() => applyScript(db, investmentLockSql))
+      .then(() => applyScript(db, ledgerLockSql))
+      .then(() => applyScript(db, schemaFlagsSql))
+      .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
         ready = undefined;
         console.error("Schema failed", queries.length, queries[0]?.slice(0, 180));
@@ -78,6 +106,13 @@ function ensureDb(db: D1Database): Promise<void> {
       });
   }
   return ready;
+}
+
+async function lockAllExpensesOnce(db: D1Database): Promise<void> {
+  const done = await db.prepare("SELECT key FROM schema_flags WHERE key = ?").bind("expenses_locked_all").first();
+  if (done) return;
+  await db.prepare("UPDATE expenses SET locked = 1").run();
+  await db.prepare("INSERT INTO schema_flags (key, done_at) VALUES (?, ?)").bind("expenses_locked_all", new Date().toISOString()).run();
 }
 
 function publicError(error: unknown): string {
@@ -229,8 +264,20 @@ app.get("/api/summary", async (c) => {
   const revenueCents = totalOf(revenueRes);
   const counts = (countRes.results[0] ?? {}) as Record<string, unknown>;
   const investors = groupsOf(investorRes);
-  const [attention, thisMonth] = await Promise.all([attentionPromise, monthPromise]);
+  const [attention, thisMonth, billsDue, owed, settle, digest] = await Promise.all([
+    attentionPromise,
+    monthPromise,
+    billsNeedingAction(db),
+    capitalOwed(db),
+    settleSnapshot(db),
+    buildDigest(db, mondayOf(istToday())),
+  ]);
   return c.json({
+    billsDue,
+    capitalOwed: owed,
+    settle: { transfers: settle.transfers, paidOutCents: settle.paidOutCents, stillInStationCents: settle.stillInStationCents },
+    digest: { weekStart: digest.weekStart, weekEnd: digest.weekEnd, totals: digest.totals, people: digest.people.slice(0, 5) },
+    today: istToday(),
     investedCents,
     expensesCents,
     revenueCents,
@@ -253,7 +300,36 @@ app.get("/api/reports", async (c) => {
   const from = optionalDay(c.req.query("from"));
   const to = optionalDay(c.req.query("to"));
   if (from && to && from > to) throw new InputError("The start date is after the end date.");
-  return c.json(await buildReport(c.env.DB, from, to));
+  const [report, assets, taxRows, dayTypes, charging] = await Promise.all([
+    buildReport(c.env.DB, from, to),
+    assetTotals(c.env.DB, to ?? istToday()),
+    c.env.DB.prepare(
+      `SELECT substr(spent_on, 1, 4) AS year, COALESCE(tax_tag, '') AS tag, SUM(amount_cents) AS total_cents, COUNT(*) AS n
+       FROM expenses GROUP BY year, tag ORDER BY year DESC, tag`,
+    ).all<{ year: string; tag: string; total_cents: number; n: number }>(),
+    c.env.DB.prepare(
+      `SELECT e.spent_on AS day, c.name AS name, SUM(e.amount_cents) AS total_cents, COUNT(*) AS n
+       FROM expenses e JOIN expense_categories c ON c.id = e.category_id
+       ${from || to ? `WHERE ${[from ? "e.spent_on >= ?" : "", to ? "e.spent_on <= ?" : ""].filter(Boolean).join(" AND ")}` : ""}
+       GROUP BY e.spent_on, c.id`,
+    )
+      .bind(...[from, to].filter((value): value is string => Boolean(value)))
+      .all<{ day: string; name: string; total_cents: number; n: number }>(),
+    chargingStats(c.env.DB, from, to),
+  ]);
+  return c.json({
+    ...report,
+    assets,
+    taxByYear: taxRows.results.map((row) => ({
+      year: row.year,
+      tag: row.tag,
+      label: taxLabel(row.tag) || "Not set",
+      totalCents: numberOf(row.total_cents),
+      count: numberOf(row.n),
+    })),
+    dayTypes: dayTypes.results.map((row) => ({ day: row.day, name: row.name, totalCents: numberOf(row.total_cents), count: numberOf(row.n) })),
+    charging,
+  });
 });
 
 app.get("/api/month-sheet", async (c) => {
@@ -347,9 +423,9 @@ app.post("/api/expenses", async (c) => {
   const input = await readExpense(c.env.DB, await jsonObject(c.req.raw));
   const id = crypto.randomUUID();
   await c.env.DB.prepare(
-    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, tax_tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString())
+    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString(), input.taxTag)
     .run();
   const saved = await mustExpense(c.env.DB, id);
   await recordActivity(c.env.DB, {
@@ -361,6 +437,7 @@ app.post("/api/expenses", async (c) => {
       { label: "Amount", value: rupees(numberOf(saved.amount_cents)) },
       { label: "Date", value: calendarDay(saved.spent_on) },
       { label: "Type", value: saved.category_name },
+      { label: "Payment", value: taxLabel(saved.tax_tag) || "—" },
       { label: "Note", value: clip(saved.note) },
     ]),
   });
@@ -370,9 +447,10 @@ app.post("/api/expenses", async (c) => {
 app.patch("/api/expenses/:id", async (c) => {
   const id = c.req.param("id");
   const before = await mustExpense(c.env.DB, id);
+  assertExpenseUnlocked(before);
   const input = await readExpense(c.env.DB, await jsonObject(c.req.raw));
-  await c.env.DB.prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ? WHERE id = ?")
-    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, id)
+  await c.env.DB.prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ?, vendor = NULL, tax_tag = ? WHERE id = ?")
+    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, input.taxTag, id)
     .run();
   const saved = await mustExpense(c.env.DB, id);
   const detail = await withClosedMonth(
@@ -381,6 +459,7 @@ app.patch("/api/expenses/:id", async (c) => {
       { label: "Amount", before: rupees(numberOf(before.amount_cents)), after: rupees(numberOf(saved.amount_cents)) },
       { label: "Date", before: calendarDay(before.spent_on), after: calendarDay(saved.spent_on) },
       { label: "Type", before: before.category_name, after: saved.category_name },
+      { label: "Payment", before: taxLabel(before.tax_tag) || "—", after: taxLabel(saved.tax_tag) || "—" },
       { label: "Note", before: clip(before.note), after: clip(saved.note) },
     ]),
     [before.spent_on, saved.spent_on],
@@ -388,6 +467,24 @@ app.patch("/api/expenses/:id", async (c) => {
   if (detail) {
     await recordActivity(c.env.DB, { kind: "expense", entityId: id, actorName: c.get("user").name, action: "updated", detail });
   }
+  return c.json(expenseJson(saved, await logsFor(c.env.DB, "expense", id)));
+});
+
+app.post("/api/expenses/:id/lock", async (c) => {
+  const id = c.req.param("id");
+  const before = await mustExpense(c.env.DB, id);
+  if (Number(before.locked) === 1) {
+    return c.json(expenseJson(before, await logsFor(c.env.DB, "expense", id)));
+  }
+  await c.env.DB.prepare("UPDATE expenses SET locked = 1 WHERE id = ?").bind(id).run();
+  const saved = await mustExpense(c.env.DB, id);
+  await recordActivity(c.env.DB, {
+    kind: "expense",
+    entityId: id,
+    actorName: c.get("user").name,
+    action: "updated",
+    detail: "Locked",
+  });
   return c.json(expenseJson(saved, await logsFor(c.env.DB, "expense", id)));
 });
 
@@ -407,9 +504,15 @@ app.patch("/api/expenses/:id/review", async (c) => {
   return c.json(expenseJson(await mustExpense(c.env.DB, id), await logsFor(c.env.DB, "expense", id)));
 });
 
-app.post("/api/expenses/:id/receipt", (c) => storeReceipt(c, expenseReceipts));
+app.post("/api/expenses/:id/receipt", async (c) => {
+  assertExpenseUnlocked(await mustExpense(c.env.DB, c.req.param("id")));
+  return storeReceipt(c, expenseReceipts);
+});
 app.get("/api/expenses/:id/receipt", (c) => openReceipt(c, expenseReceipts));
-app.delete("/api/expenses/:id/receipt", (c) => clearReceipt(c, expenseReceipts));
+app.delete("/api/expenses/:id/receipt", async (c) => {
+  assertExpenseUnlocked(await mustExpense(c.env.DB, c.req.param("id")));
+  return clearReceipt(c, expenseReceipts);
+});
 
 app.get("/api/investments", async (c) => {
   const [entries, partners, logs, closedMonths] = await Promise.all([
@@ -454,6 +557,7 @@ app.post("/api/investments", async (c) => {
 app.patch("/api/investments/:id", async (c) => {
   const id = c.req.param("id");
   const before = await mustInvestment(c.env.DB, id);
+  assertInvestmentUnlocked(before);
   const input = await readInvestment(c.env.DB, await jsonObject(c.req.raw));
   await c.env.DB.prepare(
     "UPDATE investments SET investor_name = ?, investor_user_id = ?, amount_cents = ?, invested_on = ?, note = ? WHERE id = ?",
@@ -477,6 +581,24 @@ app.patch("/api/investments/:id", async (c) => {
   return c.json(investmentJson(saved, await logsFor(c.env.DB, "investment", id)));
 });
 
+app.post("/api/investments/:id/lock", async (c) => {
+  const id = c.req.param("id");
+  const before = await mustInvestment(c.env.DB, id);
+  if (Number(before.locked) === 1) {
+    return c.json(investmentJson(before, await logsFor(c.env.DB, "investment", id)));
+  }
+  await c.env.DB.prepare("UPDATE investments SET locked = 1 WHERE id = ?").bind(id).run();
+  const saved = await mustInvestment(c.env.DB, id);
+  await recordActivity(c.env.DB, {
+    kind: "investment",
+    entityId: id,
+    actorName: c.get("user").name,
+    action: "updated",
+    detail: "Locked",
+  });
+  return c.json(investmentJson(saved, await logsFor(c.env.DB, "investment", id)));
+});
+
 app.post("/api/investments/:id/review-notes", async (c) => {
   const id = c.req.param("id");
   const input = await jsonObject(c.req.raw);
@@ -493,9 +615,15 @@ app.patch("/api/investments/:id/review", async (c) => {
   return c.json(investmentJson(await mustInvestment(c.env.DB, id), await logsFor(c.env.DB, "investment", id)));
 });
 
-app.post("/api/investments/:id/receipt", (c) => storeReceipt(c, investmentReceipts));
+app.post("/api/investments/:id/receipt", async (c) => {
+  assertInvestmentUnlocked(await mustInvestment(c.env.DB, c.req.param("id")));
+  return storeReceipt(c, investmentReceipts);
+});
 app.get("/api/investments/:id/receipt", (c) => openReceipt(c, investmentReceipts));
-app.delete("/api/investments/:id/receipt", (c) => clearReceipt(c, investmentReceipts));
+app.delete("/api/investments/:id/receipt", async (c) => {
+  assertInvestmentUnlocked(await mustInvestment(c.env.DB, c.req.param("id")));
+  return clearReceipt(c, investmentReceipts);
+});
 
 app.get("/api/revenues", async (c) => {
   const [entries, components, logs, closedMonths] = await Promise.all([
@@ -582,6 +710,7 @@ app.post("/api/revenues", async (c) => {
 app.patch("/api/revenues/:id", async (c) => {
   const id = c.req.param("id");
   const before = await mustRevenue(c.env.DB, id);
+  assertRevenueUnlocked(before);
   const input = await readRevenue(c.env.DB, await jsonObject(c.req.raw));
   await c.env.DB.prepare("UPDATE revenues SET component_id = ?, amount_cents = ?, received_on = ?, note = ? WHERE id = ?")
     .bind(input.componentId, input.amountCents, input.receivedOn, input.note, id)
@@ -603,6 +732,24 @@ app.patch("/api/revenues/:id", async (c) => {
   return c.json(revenueJson(saved, await logsFor(c.env.DB, "revenue", id)));
 });
 
+app.post("/api/revenues/:id/lock", async (c) => {
+  const id = c.req.param("id");
+  const before = await mustRevenue(c.env.DB, id);
+  if (Number(before.locked) === 1) {
+    return c.json(revenueJson(before, await logsFor(c.env.DB, "revenue", id)));
+  }
+  await c.env.DB.prepare("UPDATE revenues SET locked = 1 WHERE id = ?").bind(id).run();
+  const saved = await mustRevenue(c.env.DB, id);
+  await recordActivity(c.env.DB, {
+    kind: "revenue",
+    entityId: id,
+    actorName: c.get("user").name,
+    action: "updated",
+    detail: "Locked",
+  });
+  return c.json(revenueJson(saved, await logsFor(c.env.DB, "revenue", id)));
+});
+
 app.post("/api/revenues/:id/review-notes", async (c) => {
   const id = c.req.param("id");
   const input = await jsonObject(c.req.raw);
@@ -619,23 +766,27 @@ app.patch("/api/revenues/:id/review", async (c) => {
   return c.json(revenueJson(await mustRevenue(c.env.DB, id), await logsFor(c.env.DB, "revenue", id)));
 });
 
+registerBooks(app);
+registerMoney(app);
+registerStation(app);
+
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 
 export default app;
 
 const EXPENSE_SELECT = `SELECT e.id, e.amount_cents, e.spent_on, e.note, e.category_id, c.name AS category_name,
-  u.name AS entered_by_name, e.created_at, e.receipt_name, e.receipt_type, e.receipt_size, e.needs_review
+  u.name AS entered_by_name, e.created_at, e.receipt_name, e.receipt_type, e.receipt_size, e.needs_review, e.vendor, e.tax_tag, e.locked
   FROM expenses e
   JOIN expense_categories c ON c.id = e.category_id
   JOIN users u ON u.id = e.entered_by`;
 
 const INVESTMENT_SELECT = `SELECT i.id, i.amount_cents, i.invested_on, i.note, i.investor_name, i.investor_user_id,
-  u.name AS entered_by_name, i.created_at, i.receipt_name, i.receipt_type, i.receipt_size, i.needs_review
+  u.name AS entered_by_name, i.created_at, i.receipt_name, i.receipt_type, i.receipt_size, i.needs_review, i.locked
   FROM investments i
   JOIN users u ON u.id = i.entered_by`;
 
 const REVENUE_SELECT = `SELECT r.id, r.amount_cents, r.received_on, r.note, r.component_id, c.name AS component_name,
-  u.name AS entered_by_name, r.created_at, r.needs_review
+  u.name AS entered_by_name, r.created_at, r.needs_review, r.locked
   FROM revenues r
   JOIN revenue_components c ON c.id = r.component_id
   JOIN users u ON u.id = r.entered_by`;
@@ -653,7 +804,14 @@ type ExpenseRow = {
   receipt_type: string | null;
   receipt_size: number | null;
   needs_review: number;
+  vendor: string | null;
+  tax_tag: string | null;
+  locked: number;
 };
+
+function assertExpenseUnlocked(row: ExpenseRow) {
+  if (Number(row.locked) === 1) throw new InputError("That expense is locked and cannot be changed.");
+}
 
 type InvestmentRow = {
   id: string;
@@ -668,7 +826,12 @@ type InvestmentRow = {
   receipt_type: string | null;
   receipt_size: number | null;
   needs_review: number;
+  locked: number;
 };
+
+function assertInvestmentUnlocked(row: InvestmentRow) {
+  if (Number(row.locked) === 1) throw new InputError("That investment is locked and cannot be changed.");
+}
 
 type RevenueRow = {
   id: string;
@@ -680,7 +843,12 @@ type RevenueRow = {
   entered_by_name: string;
   created_at: string;
   needs_review: number;
+  locked: number;
 };
+
+function assertRevenueUnlocked(row: RevenueRow) {
+  if (Number(row.locked) === 1) throw new InputError("That revenue is locked and cannot be changed.");
+}
 
 type NamedRow = { id: string; name: string; entry_count: number };
 
@@ -788,6 +956,8 @@ function expenseJson(row: ExpenseRow, log: ActivityEntry[] = []) {
     receiptType: row.receipt_type,
     receiptSize: row.receipt_size == null ? null : numberOf(row.receipt_size),
     needsReview: Number(row.needs_review) === 1,
+    taxTag: taxTagOf(row.tax_tag),
+    locked: Number(row.locked) === 1,
     log,
   };
 }
@@ -937,6 +1107,7 @@ function investmentJson(row: InvestmentRow, log: ActivityEntry[] = []) {
     receiptType: row.receipt_type,
     receiptSize: row.receipt_size == null ? null : numberOf(row.receipt_size),
     needsReview: Number(row.needs_review) === 1,
+    locked: Number(row.locked) === 1,
     log,
   };
 }
@@ -952,21 +1123,34 @@ function revenueJson(row: RevenueRow, log: ActivityEntry[] = []) {
     enteredByName: row.entered_by_name,
     createdAt: row.created_at,
     needsReview: Number(row.needs_review) === 1,
+    locked: Number(row.locked) === 1,
     log,
   };
 }
 
-async function listCategories(db: D1Database): Promise<{ id: string; name: string; entryCount: number }[]> {
+async function listCategories(
+  db: D1Database,
+): Promise<{ id: string; name: string; entryCount: number; budgetCents: number | null; monthCents: number }[]> {
+  const month = istMonth();
   const { results } = await db
     .prepare(
-      `SELECT c.id, c.name, COUNT(e.id) AS entry_count
+      `SELECT c.id, c.name, COUNT(e.id) AS entry_count, b.monthly_cents AS budget_cents,
+         COALESCE(SUM(CASE WHEN e.spent_on >= ? AND e.spent_on < ? THEN e.amount_cents ELSE 0 END), 0) AS month_cents
        FROM expense_categories c
        LEFT JOIN expenses e ON e.category_id = c.id
+       LEFT JOIN category_budgets b ON b.category_id = c.id
        GROUP BY c.id
        ORDER BY c.sort_order, c.name`,
     )
-    .all<NamedRow>();
-  return results.map((row) => ({ id: row.id, name: row.name, entryCount: numberOf(row.entry_count) }));
+    .bind(`${month}-01`, `${shiftMonth(month, 1)}-01`)
+    .all<NamedRow & { budget_cents: number | null; month_cents: number }>();
+  return results.map((row) => ({
+    id: row.id,
+    name: row.name,
+    entryCount: numberOf(row.entry_count),
+    budgetCents: row.budget_cents == null ? null : numberOf(row.budget_cents),
+    monthCents: numberOf(row.month_cents),
+  }));
 }
 
 async function listComponents(db: D1Database): Promise<{ id: string; name: string; entryCount: number }[]> {
@@ -986,11 +1170,14 @@ async function readExpense(db: D1Database, input: Record<string, unknown>) {
   const categoryId = requiredId(input.categoryId, "Choose a type of expense.");
   const category = await db.prepare("SELECT id FROM expense_categories WHERE id = ?").bind(categoryId).first();
   if (!category) throw new InputError("Choose a type of expense.");
+  const taxTag = taxTagOf(input.taxTag);
+  if (input.taxTag != null && input.taxTag !== "" && !taxTag) throw new InputError("Choose Cash, UPI, or Bank Transfer.");
   return {
     categoryId,
     amountCents: moneyCents(input.amount),
     spentOn: day(input.spentOn, "date"),
     note: noteOf(input.note),
+    taxTag,
   };
 }
 

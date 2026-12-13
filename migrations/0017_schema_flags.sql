@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS schema_flags (
+  key TEXT PRIMARY KEY,
+  done_at TEXT NOT NULL
+);

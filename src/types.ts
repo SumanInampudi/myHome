@@ -8,7 +8,11 @@ export type NamedOption = {
   id: string;
   name: string;
   entryCount: number;
+  budgetCents?: number | null;
+  monthCents?: number;
 };
+
+export type TaxTag = "cash" | "upi" | "bank";
 
 export type Partner = {
   id: string;
@@ -35,6 +39,8 @@ export type Expense = {
   receiptName: string | null;
   receiptType: string | null;
   receiptSize: number | null;
+  taxTag: TaxTag | null;
+  locked: boolean;
   log: LedgerLog[];
 };
 
@@ -51,6 +57,7 @@ export type Investment = {
   receiptType: string | null;
   receiptSize: number | null;
   needsReview: boolean;
+  locked: boolean;
   log: LedgerLog[];
 };
 
@@ -64,6 +71,7 @@ export type Revenue = {
   enteredByName: string;
   createdAt: string;
   needsReview: boolean;
+  locked: boolean;
   log: LedgerLog[];
 };
 
@@ -104,4 +112,61 @@ export type Summary = {
     expensesCents: number;
     surplusCents: number;
   };
+  today: string;
+  billsDue: Bill[];
+  capitalOwed: { callId: string; title: string; dueOn: string; partnerName: string; amountCents: number }[];
+  settle: { transfers: Transfer[]; paidOutCents: number; stillInStationCents: number };
+  digest: { weekStart: string; weekEnd: string; totals: DigestTotals; people: DigestPerson[] };
+};
+
+export type Transfer = { from: string; to: string; amountCents: number };
+
+export type BillStatus = "paid" | "overdue" | "due-week" | "upcoming" | "paused";
+
+export type Bill = {
+  id: string;
+  name: string;
+  categoryId: string;
+  categoryName: string;
+  amountCents: number;
+  dueDay: number;
+  vendor: string | null;
+  active: boolean;
+  month: string;
+  dueOn: string;
+  status: BillStatus;
+  payment: { expenseId: string; paidOn: string; paidByName: string; amountCents: number } | null;
+};
+
+export type DigestTotals = {
+  expensesCents: number;
+  expenseCount: number;
+  revenueCents: number;
+  revenueCount: number;
+  investedCents: number;
+  investmentCount: number;
+  flagged: number;
+  cleared: number;
+  changes: number;
+};
+
+export type DigestPerson = {
+  name: string;
+  added: number;
+  edited: number;
+  notes: number;
+  flagged: number;
+  cleared: number;
+  receipts: number;
+  addedCents: number;
+};
+
+export type ChargingStats = {
+  sessions: number;
+  energyWh: number;
+  minutes: number;
+  amountCents: number;
+  perKwhCents: number | null;
+  weekdays: { weekday: number; sessions: number; energyWh: number; amountCents: number; days: number }[];
+  chargers: { charger: string; sessions: number; energyWh: number; amountCents: number }[];
 };

@@ -1,15 +1,16 @@
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
-import { DayTotal, groupByDay } from "../components/ledger/DayTotal";
-import { LedgerFind } from "../components/ledger/LedgerFind";
-import { EditActions, RowActions } from "../components/ledger/RowActions";
+import { ExpenseCalendar } from "../components/ledger/ExpenseCalendar";
+import { flyLeaf, flyMoney } from "../components/ledger/moneyFlight";
+import { EntryMenu, NoteName } from "../components/ledger/EntryMenu";
+import { EditActions, LockControl } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
-import { HistoryTip } from "../components/ledger/HistoryTip";
-import { Banner, Button, Field, Icon, IndianDateInput, PageHeader, useTitle } from "../components/ui";
-import { formatDate, matchesLedgerSearch, money, paiseToInput, todayISO } from "../format";
+import { Banner, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { formatDate, money, paiseToInput, todayISO } from "../format";
 import type { NamedOption, Revenue as RevenueEntry } from "../types";
+import { useFocusEntry } from "../useFocusEntry";
 import { useLoad } from "../useLoad";
 
 type RevenuePage = { entries: RevenueEntry[]; components: NamedOption[]; closedMonths: string[] };
@@ -24,12 +25,13 @@ export function Revenue() {
   const [adding, setAdding] = useState(false);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [reviewOnly, setReviewOnly] = useState(false);
-  const [query, setQuery] = useState("");
-  const [componentFilter, setComponentFilter] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   const [reviewOpen, setReviewOpen] = useState<string | null>(null);
+  const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [savedCue, setSavedCue] = useState(false);
+  const [lockPopId, setLockPopId] = useState<string | null>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const cueTimer = useRef<number | null>(null);
   useTitle("Revenue · EvLeaf");
 
   useEffect(() => {
@@ -41,19 +43,53 @@ export function Revenue() {
 
   const entries = data?.entries ?? [];
   const reviewCount = entries.filter((entry) => entry.needsReview).length;
-  const filtersOn = reviewOnly || query.trim() !== "" || componentFilter !== "" || from !== "" || to !== "";
   const closedMonths = data?.closedMonths ?? [];
-  const visible = useMemo(() => {
-    return entries.filter((entry) => {
-      if (reviewOnly && !entry.needsReview) return false;
-      if (componentFilter && entry.componentId !== componentFilter) return false;
-      if (from && entry.receivedOn < from) return false;
-      if (to && entry.receivedOn > to) return false;
-      if (!matchesLedgerSearch(query, `${entry.note} ${entry.componentName}`, entry.amountCents)) return false;
-      return true;
-    });
-  }, [entries, reviewOnly, componentFilter, from, to, query]);
   const total = entries.reduce((sum, entry) => sum + entry.amountCents, 0);
+  const today = todayISO();
+  const emptySpend = useMemo(() => new Map<string, { count: number; totalCents: number }>(), []);
+
+  const calendarRevenue = useMemo(() => {
+    const map = new Map<string, { count: number; totalCents: number }>();
+    for (const entry of entries) {
+      if (entry.receivedOn.slice(0, 7) !== calendarMonth) continue;
+      const current = map.get(entry.receivedOn) ?? { count: 0, totalCents: 0 };
+      current.count += 1;
+      current.totalCents += entry.amountCents;
+      map.set(entry.receivedOn, current);
+    }
+    return map;
+  }, [entries, calendarMonth]);
+
+  const calendarMonthIn = [...calendarRevenue.values()].reduce((sum, day) => sum + day.totalCents, 0);
+
+  const selectedDayRevenue = useMemo(
+    () => (selectedDay ? entries.filter((entry) => entry.receivedOn === selectedDay) : []),
+    [entries, selectedDay],
+  );
+  const selectedDayIn = selectedDayRevenue.reduce((sum, entry) => sum + entry.amountCents, 0);
+
+  const flashId = useFocusEntry(Boolean(data), (id) => entries.some((entry) => entry.id === id));
+
+  useEffect(() => {
+    if (!flashId || !data) return;
+    const target = data.entries.find((entry) => entry.id === flashId);
+    if (!target) return;
+    setCalendarMonth(target.receivedOn.slice(0, 7));
+    setSelectedDay(target.receivedOn);
+  }, [flashId, data]);
+
+  useEffect(
+    () => () => {
+      if (cueTimer.current) window.clearTimeout(cueTimer.current);
+    },
+    [],
+  );
+
+  function flashSaved() {
+    setSavedCue(true);
+    if (cueTimer.current) window.clearTimeout(cueTimer.current);
+    cueTimer.current = window.setTimeout(() => setSavedCue(false), 1600);
+  }
 
   function resetForm() {
     setEditing(null);
@@ -63,13 +99,29 @@ export function Revenue() {
     setReceivedOn(todayISO());
   }
 
-  function beginAdd() {
+  function beginAdd(day = selectedDay ?? todayISO()) {
     resetForm();
+    setReceivedOn(day);
     setAdding(true);
     setComponentId(data?.components[0]?.id ?? "");
+    setCalendarMonth(day.slice(0, 7));
+    setSelectedDay(day);
+  }
+
+  function openDay(day: string) {
+    setSelectedDay(day);
+    setCalendarMonth(day.slice(0, 7));
+    setEditing(null);
+    setReviewOpen(null);
+    setAdding(false);
+    setFormError("");
   }
 
   function beginEdit(entry: RevenueEntry) {
+    if (entry.locked) {
+      setFormError("That revenue is locked and cannot be changed.");
+      return;
+    }
     setAdding(false);
     setEditing(entry.id);
     setAmount(paiseToInput(entry.amountCents));
@@ -77,6 +129,21 @@ export function Revenue() {
     setNote(entry.note);
     setComponentId(entry.componentId);
     setFormError("");
+  }
+
+  async function lockRevenue(entry: RevenueEntry) {
+    if (entry.locked) return;
+    if (!window.confirm("Lock this revenue? It cannot be changed after that.")) return;
+    setFormError("");
+    try {
+      if (editing === entry.id) resetForm();
+      await api(`/api/revenues/${entry.id}/lock`, { method: "POST", body: "{}" });
+      setLockPopId(entry.id);
+      await reload();
+      window.setTimeout(() => setLockPopId((id) => (id === entry.id ? null : id)), 720);
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : "Could not lock that revenue.");
+    }
   }
 
   async function onSubmit(event: FormEvent) {
@@ -89,12 +156,30 @@ export function Revenue() {
     setFormError("");
     setSaving(true);
     try {
-      await api(editingId ? `/api/revenues/${editingId}` : "/api/revenues", {
+      const saved = await api<RevenueEntry>(editingId ? `/api/revenues/${editingId}` : "/api/revenues", {
         method: editingId ? "PATCH" : "POST",
         body: JSON.stringify({ amount, receivedOn, note, componentId }),
       });
-      resetForm();
+      const launch = editingId ? null : amountRef.current?.getBoundingClientRect() ?? null;
+      if (editingId) {
+        resetForm();
+      } else {
+        setAmount("");
+        setNote("");
+        setAdding(true);
+        setEditing(null);
+        setSelectedDay(receivedOn);
+        setCalendarMonth(receivedOn.slice(0, 7));
+        flashSaved();
+      }
       await reload();
+      if (!editingId) {
+        amountRef.current?.focus({ preventScroll: true });
+        if (launch) {
+          flyMoney(launch, saved.amountCents, [`[data-day-total="${saved.receivedOn}"]`, `[data-month-total="${saved.receivedOn.slice(0, 7)}"]`]);
+          flyLeaf(launch, saved.receivedOn, "in");
+        }
+      }
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Could not save that revenue.");
     } finally {
@@ -118,18 +203,35 @@ export function Revenue() {
   }
 
   const editor = (
-    <form className="inline-form" onSubmit={(event) => void onSubmit(event)}>
-      <IndianDateInput required label="Date" value={receivedOn} onChange={setReceivedOn} />
-      <select required aria-label="Component" value={componentId} onChange={(event) => setComponentId(event.target.value)}>
-        {data?.components.map((component) => (
-          <option key={component.id} value={component.id}>
-            {component.name}
-          </option>
-        ))}
-      </select>
-      <input className="grow" aria-label="Note" placeholder="Note" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
-      <input className="money" inputMode="decimal" required aria-label="Amount in rupees" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} />
-      <EditActions saving={saving} onCancel={resetForm} />
+    <form className="expense-editor" onSubmit={(event) => void onSubmit(event)}>
+      {savedCue ? <p className="saved-cue" aria-live="polite">Saved · next line</p> : null}
+      <div className="expense-editor-main">
+        <label className="exp-field exp-date">
+          <span>Date</span>
+          <IndianDateInput required label="Date" value={receivedOn} onChange={setReceivedOn} />
+        </label>
+        <label className="exp-field exp-amount">
+          <span>Amount</span>
+          <RupeeInput ref={amountRef} required value={amount} onChange={setAmount} />
+        </label>
+        <label className="exp-field exp-category">
+          <span>Component</span>
+          <select required aria-label="Component" value={componentId} onChange={(event) => setComponentId(event.target.value)}>
+            {data?.components.map((component) => (
+              <option key={component.id} value={component.id}>
+                {component.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="exp-field exp-note">
+          <span>Note</span>
+          <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
+        </label>
+        <div className="expense-editor-foot">
+          <EditActions saving={saving} onCancel={resetForm} />
+        </div>
+      </div>
     </form>
   );
 
@@ -143,7 +245,7 @@ export function Revenue() {
             <Link className="btn ghost" to="/books/revenue-components">
               Components
             </Link>
-            <Button tone="primary" onClick={beginAdd} disabled={adding}>
+            <Button tone="primary" onClick={() => beginAdd()} disabled={adding}>
               <Icon name="plus" /> New revenue
             </Button>
           </div>
@@ -151,94 +253,107 @@ export function Revenue() {
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError ? <Banner tone="error">{formError}</Banner> : null}
-      {entries.length > 0 ? (
-        <LedgerFind active={filtersOn} onClear={() => { setQuery(""); setComponentFilter(""); setFrom(""); setTo(""); setReviewOnly(false); }}>
-          <Field label="Search">
-            <input aria-label="Search revenue" placeholder="Note, component, or amount" value={query} onChange={(event) => setQuery(event.target.value)} />
-          </Field>
-          <Field label="Component">
-            <select aria-label="Filter by component" value={componentFilter} onChange={(event) => setComponentFilter(event.target.value)}>
-              <option value="">All components</option>
-              {data?.components.map((component) => (
-                <option key={component.id} value={component.id}>
-                  {component.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="From">
-            <IndianDateInput label="From date" value={from} onChange={setFrom} />
-          </Field>
-          <Field label="To">
-            <IndianDateInput label="To date" value={to} onChange={setTo} />
-          </Field>
-          <Button pressed={reviewOnly} onClick={() => setReviewOnly((value) => !value)}>
-            <Icon name="flag" /> Needs review{reviewCount ? ` · ${reviewCount}` : ""}
-          </Button>
-        </LedgerFind>
+      {loading ? <p className="empty">Loading revenue…</p> : null}
+      <ExpenseCalendar
+        mode="in"
+        month={calendarMonth}
+        today={today}
+        selectedDay={selectedDay}
+        spendByDay={emptySpend}
+        revenueByDay={calendarRevenue}
+        monthOutCents={0}
+        monthInCents={calendarMonthIn}
+        onMonthChange={(month) => {
+          setCalendarMonth(month);
+          setSelectedDay(null);
+          setAdding(false);
+          setEditing(null);
+        }}
+        onSelectDay={openDay}
+      />
+      {selectedDay ? (
+        <section className="day-panel" aria-label={`Revenue on ${formatDate(selectedDay)}`}>
+          <header className="day-panel-head">
+            <div>
+              <strong>{formatDate(selectedDay)}</strong>
+              <div className="day-report-stats">
+                <span className="cal-stat in">
+                  <em>In</em>
+                  <b data-day-total={selectedDay}>{money(selectedDayIn)}</b>
+                </span>
+              </div>
+            </div>
+            <div className="form-actions">
+              <Button size="small" onClick={() => beginAdd(selectedDay)} disabled={adding && receivedOn === selectedDay}>
+                <Icon name="plus" /> Add revenue
+              </Button>
+              <button
+                className="text-btn"
+                type="button"
+                onClick={() => {
+                  setSelectedDay(null);
+                  setAdding(false);
+                  setEditing(null);
+                  setReviewOpen(null);
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </header>
+          {adding && receivedOn === selectedDay ? <div className="editor-band">{editor}</div> : null}
+          <ul className="day-panel-list">
+            {selectedDayRevenue.length === 0 ? <li className="day-empty">No revenue this day.</li> : null}
+            {selectedDayRevenue.map((entry) =>
+              editing === entry.id ? (
+                <li key={entry.id} className="editor-band">
+                  {editor}
+                </li>
+              ) : (
+                <li
+                  key={entry.id}
+                  id={`entry-${entry.id}`}
+                  className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : ""].filter(Boolean).join(" ") || undefined}
+                >
+                  <div className="day-item">
+                    <NoteName name={entry.componentName} note={entry.note} />
+                    <strong className="amount-in">{money(entry.amountCents)}</strong>
+                    <span className="day-tools">
+                      {entry.locked ? <span className={lockPopId === entry.id ? "locked-mark lock-pop" : "locked-mark"}>Locked</span> : null}
+                      <LockControl locked={entry.locked} pop={lockPopId === entry.id} onLock={entry.locked ? undefined : () => void lockRevenue(entry)} />
+                      {entry.locked ? null : (
+                        <button className="icon-btn" type="button" aria-label="Edit" title="Edit" onClick={() => beginEdit(entry)}>
+                          <Icon name="pencil" />
+                        </button>
+                      )}
+                      <EntryMenu
+                        needsReview={entry.needsReview}
+                        log={entry.log}
+                        onReview={() => setReviewOpen((id) => (id === entry.id ? null : entry.id))}
+                      />
+                    </span>
+                  </div>
+                  {reviewOpen === entry.id ? (
+                    <ReviewThread
+                      needsReview={entry.needsReview}
+                      log={entry.log}
+                      onSubmit={(note) => addReviewNote(entry, note)}
+                      onClear={(note) => clearReview(entry, note)}
+                      onClose={() => setReviewOpen(null)}
+                    />
+                  ) : null}
+                </li>
+              ),
+            )}
+            <li className="day-add-row">
+              <button type="button" className="day-add-btn in" onClick={() => beginAdd(selectedDay)} disabled={adding && receivedOn === selectedDay && !editing}>
+                <Icon name="plus" />
+                <span>Add revenue for {formatDate(selectedDay)}</span>
+              </button>
+            </li>
+          </ul>
+        </section>
       ) : null}
-      <div className="table-card panel compact-card">
-        {adding ? <div className="editor-band">{editor}</div> : null}
-        {!loading && entries.length === 0 && !adding ? <p className="empty">No revenue yet. Use New revenue to record what came in.</p> : null}
-        {!loading && entries.length > 0 && visible.length === 0 ? <p className="empty">No revenue matches these filters.</p> : null}
-        {visible.length > 0 ? (
-          <table className="ledger compact">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Component</th>
-                <th>Note</th>
-                <th className="amount">Amount</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {groupByDay(visible, (entry) => entry.receivedOn).flatMap((group) => [
-                ...group.entries.map((entry) =>
-                  editing === entry.id ? (
-                    <tr key={entry.id} className="editor-row">
-                      <td colSpan={5}>{editor}</td>
-                    </tr>
-                  ) : (
-                    <Fragment key={entry.id}>
-                    <tr className={entry.needsReview ? "needs-review" : undefined}>
-                      <td data-label="Date">
-                        <span className="with-log">
-                          {formatDate(entry.receivedOn)}
-                          <HistoryTip entries={entry.log} />
-                        </span>
-                      </td>
-                      <td data-label="Component">{entry.componentName}</td>
-                      <td data-label="Note">{entry.note || "—"}</td>
-                      <td className="amount" data-label="Amount">
-                        {money(entry.amountCents)}
-                      </td>
-                      <td className="actions" data-label="">
-                        <RowActions needsReview={entry.needsReview} onReview={() => setReviewOpen((id) => (id === entry.id ? null : entry.id))} onEdit={() => beginEdit(entry)} />
-                      </td>
-                    </tr>
-                    {reviewOpen === entry.id ? (
-                      <tr className="review-row">
-                        <td colSpan={5}>
-                          <ReviewThread
-                            needsReview={entry.needsReview}
-                            log={entry.log}
-                            onSubmit={(note) => addReviewNote(entry, note)}
-                            onClear={(note) => clearReview(entry, note)}
-                            onClose={() => setReviewOpen(null)}
-                          />
-                        </td>
-                      </tr>
-                    ) : null}
-                    </Fragment>
-                  ),
-                ),
-                <DayTotal key={`day-${group.day}`} day={group.day} count={group.entries.length} totalCents={group.totalCents} span={3} />,
-              ])}
-            </tbody>
-          </table>
-        ) : null}
-      </div>
     </div>
   );
 }

@@ -1,19 +1,52 @@
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, ApiError, upload } from "../api";
 import { useAuth } from "../auth";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
-import { DayTotal, groupByDay } from "../components/ledger/DayTotal";
-import { LedgerFind } from "../components/ledger/LedgerFind";
 import { EditActions, RowActions } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
 import { HistoryTip } from "../components/ledger/HistoryTip";
 import { ReceiptLink } from "../components/ledger/ReceiptLink";
-import { Banner, Button, Field, Icon, IndianDateInput, PageHeader, useTitle } from "../components/ui";
-import { formatDate, matchesLedgerSearch, money, paiseToInput, todayISO } from "../format";
+import { Banner, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { formatDate, money, paiseToInput, todayISO } from "../format";
 import type { Investment, Partner } from "../types";
+import { useFocusEntry } from "../useFocusEntry";
 import { useLoad } from "../useLoad";
 
 type InvestmentPage = { entries: Investment[]; partners: Partner[]; closedMonths: string[] };
+
+type InvestorColumn = {
+  key: string;
+  name: string;
+  partnerId: string | null;
+  cents: number;
+  entries: Investment[];
+};
+
+function buildColumns(partners: Partner[], entries: Investment[]): InvestorColumn[] {
+  const byKey = new Map<string, InvestorColumn>();
+  const partnerName = new Map(partners.map((partner) => [partner.id, partner.name]));
+
+  for (const entry of entries) {
+    const key = entry.investorUserId ?? `name:${entry.investorName}`;
+    const current = byKey.get(key) ?? {
+      key,
+      name: entry.investorUserId ? (partnerName.get(entry.investorUserId) ?? entry.investorName) : entry.investorName,
+      partnerId: entry.investorUserId,
+      cents: 0,
+      entries: [],
+    };
+    current.cents += entry.amountCents;
+    current.entries.push(entry);
+    byKey.set(key, current);
+  }
+
+  return [...byKey.values()]
+    .map((column) => ({
+      ...column,
+      entries: [...column.entries].sort((left, right) => right.investedOn.localeCompare(left.investedOn) || right.createdAt.localeCompare(left.createdAt)),
+    }))
+    .sort((left, right) => right.cents - left.cents || left.name.localeCompare(right.name));
+}
 
 export function Investments() {
   const { user } = useAuth();
@@ -29,11 +62,9 @@ export function Investments() {
   const [adding, setAdding] = useState(false);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [reviewOnly, setReviewOnly] = useState(false);
-  const [query, setQuery] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   const [reviewOpen, setReviewOpen] = useState<string | null>(null);
+  const [lockPopId, setLockPopId] = useState<string | null>(null);
+  const [clipTick, setClipTick] = useState(0);
   useTitle("Investments · EvLeaf");
 
   useEffect(() => {
@@ -41,30 +72,13 @@ export function Investments() {
   }, [investorKey, user]);
 
   const entries = data?.entries ?? [];
-  const reviewCount = entries.filter((entry) => entry.needsReview).length;
-  const filtersOn = reviewOnly || query.trim() !== "" || from !== "" || to !== "";
+  const partners = data?.partners ?? [];
   const closedMonths = data?.closedMonths ?? [];
-  const visible = useMemo(() => {
-    return entries.filter((entry) => {
-      if (reviewOnly && !entry.needsReview) return false;
-      if (from && entry.investedOn < from) return false;
-      if (to && entry.investedOn > to) return false;
-      if (!matchesLedgerSearch(query, `${entry.note} ${entry.investorName}`, entry.amountCents)) return false;
-      return true;
-    });
-  }, [entries, reviewOnly, from, to, query]);
+  const reviewCount = entries.filter((entry) => entry.needsReview).length;
   const total = entries.reduce((sum, entry) => sum + entry.amountCents, 0);
-  const visibleTotal = visible.reduce((sum, entry) => sum + entry.amountCents, 0);
-  const byInvestor = useMemo(() => {
-    const totals = new Map<string, { name: string; cents: number }>();
-    for (const entry of visible) {
-      const current = totals.get(entry.investorName) ?? { name: entry.investorName, cents: 0 };
-      current.cents += entry.amountCents;
-      totals.set(entry.investorName, current);
-    }
-    return [...totals.values()].sort((left, right) => right.cents - left.cents || left.name.localeCompare(right.name));
-  }, [visible]);
+  const columns = useMemo(() => buildColumns(partners, entries), [partners, entries]);
   const editingEntry = entries.find((entry) => entry.id === editing);
+  const flashId = useFocusEntry(Boolean(data), (id) => entries.some((entry) => entry.id === id));
 
   function resetForm() {
     setEditing(null);
@@ -78,12 +92,17 @@ export function Investments() {
     setFileKey((key) => key + 1);
   }
 
-  function beginAdd() {
+  function beginAdd(partnerId?: string) {
     resetForm();
+    if (partnerId) setInvestorKey(partnerId);
     setAdding(true);
   }
 
   function beginEdit(entry: Investment) {
+    if (entry.locked) {
+      setFormError("That investment is locked and cannot be changed.");
+      return;
+    }
     setAdding(false);
     setEditing(entry.id);
     setAmount(paiseToInput(entry.amountCents));
@@ -94,6 +113,21 @@ export function Investments() {
     setReceiptFile(null);
     setFileKey((key) => key + 1);
     setFormError("");
+  }
+
+  async function lockInvestment(entry: Investment) {
+    if (entry.locked) return;
+    if (!window.confirm(`Lock this investment from ${entry.investorName}? It cannot be changed after that.`)) return;
+    setFormError("");
+    try {
+      if (editing === entry.id) resetForm();
+      await api(`/api/investments/${entry.id}/lock`, { method: "POST", body: "{}" });
+      setLockPopId(entry.id);
+      await reload();
+      window.setTimeout(() => setLockPopId((id) => (id === entry.id ? null : id)), 720);
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : "Could not lock that investment.");
+    }
   }
 
   async function onSubmit(event: FormEvent) {
@@ -169,13 +203,13 @@ export function Investments() {
   }
 
   const editor = (
-    <form className="inline-form" onSubmit={(event) => void onSubmit(event)}>
+    <form className="invest-editor" onSubmit={(event) => void onSubmit(event)}>
       <IndianDateInput required label="Date" value={investedOn} onChange={setInvestedOn} />
       <select required aria-label="Who invested" value={investorKey} onChange={(event) => setInvestorKey(event.target.value)}>
         <option value="" disabled>
           Who invested
         </option>
-        {data?.partners.map((partner) => (
+        {partners.map((partner) => (
           <option key={partner.id} value={partner.id}>
             {partner.name}
           </option>
@@ -186,10 +220,20 @@ export function Investments() {
         <input required minLength={2} maxLength={80} aria-label="Investor name" placeholder="Name" value={investorName} onChange={(event) => setInvestorName(event.target.value)} />
       ) : null}
       <input className="grow" aria-label="Note" placeholder="Note" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
-      <input className="money" inputMode="decimal" required aria-label="Amount in rupees" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} />
-      <label className="icon-btn" title="Attach a receipt">
+      <RupeeInput required value={amount} onChange={setAmount} />
+      <label key={clipTick} className={clipTick ? "icon-btn clip-nod" : "icon-btn"} title="Attach a receipt">
         <Icon name="paperclip" />
-        <input key={fileKey} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setReceiptFile(event.target.files?.[0] ?? null)} />
+        <input
+          key={fileKey}
+          className="sr-only"
+          type="file"
+          accept="image/jpeg,image/png,image/webp,application/pdf"
+          onChange={(event) => {
+            const file = event.target.files?.[0] ?? null;
+            setReceiptFile(file);
+            if (file) setClipTick((n) => n + 1);
+          }}
+        />
       </label>
       {editingEntry?.receiptName ? <ReceiptLink kind="investments" id={editingEntry.id} name={editingEntry.receiptName} /> : null}
       {editingEntry?.receiptName ? (
@@ -203,102 +247,78 @@ export function Investments() {
   );
 
   return (
-    <div className="page">
+    <div className="page invest-page">
       <PageHeader
         title="Investments"
-        lede={loading ? "Loading…" : `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${money(total)}${reviewCount ? ` · ${reviewCount} to review` : ""}`}
+        lede={loading ? "Loading…" : reviewCount ? `${money(total)} · ${reviewCount} to review` : money(total)}
         action={
-          <div className="form-actions">
-            <Button tone="primary" onClick={beginAdd} disabled={adding}>
-              <Icon name="plus" /> New investment
-            </Button>
-          </div>
+          <Button tone="primary" onClick={() => beginAdd()} disabled={adding}>
+            <Icon name="plus" /> New investment
+          </Button>
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError ? <Banner tone="error">{formError}</Banner> : null}
-      {entries.length > 0 ? (
-        <LedgerFind active={filtersOn} onClear={() => { setQuery(""); setFrom(""); setTo(""); setReviewOnly(false); }}>
-          <Field label="Search">
-            <input aria-label="Search investments" placeholder="Note, investor, or amount" value={query} onChange={(event) => setQuery(event.target.value)} />
-          </Field>
-          <Field label="From">
-            <IndianDateInput label="From date" value={from} onChange={setFrom} />
-          </Field>
-          <Field label="To">
-            <IndianDateInput label="To date" value={to} onChange={setTo} />
-          </Field>
-          <Button pressed={reviewOnly} onClick={() => setReviewOnly((value) => !value)}>
-            <Icon name="flag" /> Needs review{reviewCount ? ` · ${reviewCount}` : ""}
-          </Button>
-        </LedgerFind>
-      ) : null}
-      {byInvestor.length > 0 ? (
-        <ul className="type-totals investor-totals" aria-label="Investment by person">
-          {byInvestor.map((row) => (
-            <li key={row.name}>
-              <span className="investor-chip">
-                <span>{row.name}</span>
-                <b>{money(row.cents)}</b>
-                {visibleTotal > 0 ? <i style={{ width: `${(row.cents / visibleTotal) * 100}%` }} aria-hidden="true" /> : null}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {filtersOn && entries.length > 0 ? (
-        <p className="filter-count">
-          {visible.length} of {entries.length} · {money(visibleTotal)}
-        </p>
-      ) : null}
-      <div className="table-card panel compact-card">
-        {adding ? <div className="editor-band">{editor}</div> : null}
-        {!loading && entries.length === 0 && !adding ? <p className="empty">No investments yet. Use New investment to record who put money in.</p> : null}
-        {!loading && entries.length > 0 && visible.length === 0 ? <p className="empty">No investments match these filters.</p> : null}
-        {visible.length > 0 ? (
-          <table className="ledger compact">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Investor</th>
-                <th>Note</th>
-                <th>Receipt</th>
-                <th className="amount">Amount</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {groupByDay(visible, (entry) => entry.investedOn).flatMap((group) => [
-                ...group.entries.map((entry) =>
-                  editing === entry.id ? (
-                    <tr key={entry.id} className="editor-row">
-                      <td colSpan={6}>{editor}</td>
-                    </tr>
-                  ) : (
-                    <Fragment key={entry.id}>
-                    <tr className={entry.needsReview ? "needs-review" : undefined}>
-                      <td data-label="Date">
-                        <span className="with-log">
-                          {formatDate(entry.investedOn)}
-                          <HistoryTip entries={entry.log} />
-                        </span>
-                      </td>
-                      <td data-label="Investor">
-                        {entry.investorName}
-                        {entry.investorUserId ? null : <span className="note">Outside</span>}
-                      </td>
-                      <td data-label="Note">{entry.note || "—"}</td>
-                      <td data-label="Receipt">{entry.receiptName ? <ReceiptLink compact kind="investments" id={entry.id} name={entry.receiptName} /> : "—"}</td>
-                      <td className="amount" data-label="Amount">
-                        {money(entry.amountCents)}
-                      </td>
-                      <td className="actions" data-label="">
-                        <RowActions needsReview={entry.needsReview} onReview={() => setReviewOpen((id) => (id === entry.id ? null : entry.id))} onEdit={() => beginEdit(entry)} />
-                      </td>
-                    </tr>
-                    {reviewOpen === entry.id ? (
-                      <tr className="review-row">
-                        <td colSpan={6}>
+      {adding ? <div className="editor-band invest-editor-band">{editor}</div> : null}
+
+      {!loading && entries.length === 0 && !adding ? <p className="empty invest-empty">No investments yet.</p> : null}
+
+      {columns.length > 0 ? (
+        <div className={`invest-columns count-${Math.min(columns.length, 2)}`}>
+          {columns.map((column) => {
+            const share = total > 0 ? (column.cents / total) * 100 : 0;
+            return (
+              <section key={column.key} className="invest-column" aria-label={`${column.name} investments`}>
+                <header className="invest-column-head">
+                  <div>
+                    <h2>{column.name}</h2>
+                    <b>{money(column.cents)}</b>
+                    <span>{share.toFixed(1)}% of capital</span>
+                  </div>
+                  {column.partnerId ? (
+                    <Button size="small" onClick={() => beginAdd(column.partnerId!)} disabled={adding || Boolean(editing)}>
+                      <Icon name="plus" /> Add
+                    </Button>
+                  ) : null}
+                </header>
+                <div className="invest-share-track" aria-hidden="true">
+                  <i style={{ width: `${share}%` }} />
+                </div>
+                <ul className="invest-list">
+                  {column.entries.map((entry) =>
+                    editing === entry.id ? (
+                      <li key={entry.id} className="editor-band">
+                        {editor}
+                      </li>
+                    ) : (
+                      <li
+                        key={entry.id}
+                        id={`entry-${entry.id}`}
+                        className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : ""].filter(Boolean).join(" ") || undefined}
+                      >
+                        <div className="invest-item">
+                          <div className="invest-item-main">
+                            <div className="invest-item-top">
+                              <strong>{money(entry.amountCents)}</strong>
+                              <span className="invest-item-date">
+                                {formatDate(entry.investedOn)}
+                                {entry.locked ? <span className={lockPopId === entry.id ? "locked-mark lock-pop" : "locked-mark"}>Locked</span> : null}
+                                <HistoryTip entries={entry.log} />
+                              </span>
+                            </div>
+                            {entry.note ? <p>{entry.note}</p> : null}
+                            {entry.receiptName ? <ReceiptLink compact kind="investments" id={entry.id} name={entry.receiptName} /> : null}
+                          </div>
+                          <RowActions
+                            locked={entry.locked}
+                            pop={lockPopId === entry.id}
+                            onLock={entry.locked ? undefined : () => void lockInvestment(entry)}
+                            needsReview={entry.needsReview}
+                            onReview={() => setReviewOpen((id) => (id === entry.id ? null : entry.id))}
+                            onEdit={() => beginEdit(entry)}
+                          />
+                        </div>
+                        {reviewOpen === entry.id ? (
                           <ReviewThread
                             needsReview={entry.needsReview}
                             log={entry.log}
@@ -306,18 +326,16 @@ export function Investments() {
                             onClear={(note) => clearReview(entry, note)}
                             onClose={() => setReviewOpen(null)}
                           />
-                        </td>
-                      </tr>
-                    ) : null}
-                    </Fragment>
-                  ),
-                ),
-                <DayTotal key={`day-${group.day}`} day={group.day} count={group.entries.length} totalCents={group.totalCents} span={4} />,
-              ])}
-            </tbody>
-          </table>
-        ) : null}
-      </div>
+                        ) : null}
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }
