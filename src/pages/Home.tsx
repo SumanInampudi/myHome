@@ -8,6 +8,7 @@ import monument from "../../brand/signs/evleaf-monument-sign.jpg";
 import wall from "../../brand/signs/evleaf-wall-sign.jpg";
 import wayfinding from "../../brand/signs/evleaf-wayfinding-sign.jpg";
 import { useAuth } from "../auth";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { BrandLockup, useTitle } from "../components/ui";
 
 const signs = [
@@ -31,6 +32,7 @@ export function Home() {
         <div className="wrap site-header-inner">
           <BrandLockup />
           <div className="header-actions">
+            <ThemeToggle />
             {loading ? null : user ? (
               <Link className="btn primary" to="/books">
                 Open the books

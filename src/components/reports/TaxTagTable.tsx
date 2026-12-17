@@ -1,15 +1,13 @@
 import { money } from "../../format";
-import { TAX_TAG_LABELS } from "../../visuals";
+import { PaymentLabel } from "../NamedLabel";
 
-const columns = [
-  { tag: "cash", label: TAX_TAG_LABELS.cash },
-  { tag: "upi", label: TAX_TAG_LABELS.upi },
-  { tag: "bank", label: TAX_TAG_LABELS.bank },
-  { tag: "", label: "Not set" },
-];
+type Row = { year: string; tag: string; label: string; totalCents: number; count: number };
 
-export function TaxTagTable({ rows }: { rows: { year: string; tag: string; totalCents: number; count: number }[] }) {
+export function TaxTagTable({ rows }: { rows: Row[] }) {
   const years = [...new Set(rows.map((row) => row.year))].sort().reverse();
+  const columns = [...new Map(rows.map((row) => [row.tag, row.label] as const)).entries()].sort((a, b) =>
+    a[1].localeCompare(b[1]),
+  );
   const cell = (year: string, tag: string) => rows.find((row) => row.year === year && row.tag === tag);
   return (
     <section className="panel table-card">
@@ -24,9 +22,9 @@ export function TaxTagTable({ rows }: { rows: { year: string; tag: string; total
           <thead>
             <tr>
               <th>Year</th>
-              {columns.map((column) => (
-                <th key={column.tag || "none"} className="amount">
-                  {column.label}
+              {columns.map(([tag, label]) => (
+                <th key={tag || "none"} className="amount">
+                  {label ? <PaymentLabel name={label} /> : "Not set"}
                 </th>
               ))}
               <th className="amount">Total</th>
@@ -36,10 +34,10 @@ export function TaxTagTable({ rows }: { rows: { year: string; tag: string; total
             {years.map((year) => (
               <tr key={year}>
                 <td data-label="Year">{year}</td>
-                {columns.map((column) => {
-                  const found = cell(year, column.tag);
+                {columns.map(([tag, label]) => {
+                  const found = cell(year, tag);
                   return (
-                    <td key={column.tag || "none"} className="amount" data-label={column.label}>
+                    <td key={tag || "none"} className="amount" data-label={label}>
                       {found ? money(found.totalCents) : "—"}
                       {found ? <span className="note">{found.count} lines</span> : null}
                     </td>

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { ApiError } from "../api";
+import { errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { AuthFrame, Banner, Field, useTitle } from "../components/ui";
 
@@ -31,7 +31,7 @@ export function Register() {
       await register({ name, email, password, signupCode });
       navigate("/books", { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not create the account.");
+      setError(errorMessage(err, "Could not create the account."));
     } finally {
       setSaving(false);
     }

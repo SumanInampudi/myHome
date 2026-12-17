@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError } from "../api";
+import { api, errorMessage } from "../api";
 import { confirmClosedMonth } from "../closedMonth";
 import { ReceiptLink } from "../components/ledger/ReceiptLink";
 import { reviewLines } from "../components/ledger/ReviewThread";
-import { Banner, Button, PageHeader, useTitle } from "../components/ui";
+import { Banner, Button, Icon, PageHeader, useTitle } from "../components/ui";
+import { CategoryLabel } from "../components/NamedLabel";
 import { apiBook, entryHref, kindLabel, type EntryKind } from "../entryLinks";
-import { formatDate, formatDateTime, money } from "../format";
+import { formatDateLong, formatDateTime, money } from "../format";
 import type { LedgerLog } from "../types";
 import { useLoad } from "../useLoad";
 
@@ -89,7 +90,7 @@ export function ReviewDeck() {
       setLeaving(null);
       setDrag({ x: 0, y: 0 });
       setBusy(false);
-      setFailure(err instanceof ApiError ? err.message : "Could not clear that review.");
+      setFailure(errorMessage(err, "Could not clear that review."));
     }
   }, [current, busy, closedMonths, items.length]);
 
@@ -116,7 +117,7 @@ export function ReviewDeck() {
       setNoteOpen(false);
       setMessage("Note added. The entry stays flagged.");
     } catch (err) {
-      setFailure(err instanceof ApiError ? err.message : "Could not save that note.");
+      setFailure(errorMessage(err, "Could not save that note."));
     } finally {
       setBusy(false);
     }
@@ -191,7 +192,7 @@ export function ReviewDeck() {
           <h2>All clear</h2>
           <p className="quiet">No entries are waiting for review across expenses, investments, and revenue.</p>
           <Link className="btn ghost" to="/books">
-            Back to overview
+            <Icon name="back" /> Overview
           </Link>
         </section>
       ) : null}
@@ -216,9 +217,9 @@ export function ReviewDeck() {
               </span>
             </header>
             <strong className="deck-amount">{money(current.amountCents)}</strong>
-            <h2>{current.label}</h2>
+            <h2>{current.kind === "expense" ? <CategoryLabel name={current.label} /> : current.label}</h2>
             <p className="deck-meta">
-              {formatDate(current.date)} · entered by {current.enteredByName}
+              {formatDateLong(current.date)} · entered by {current.enteredByName}
               {current.receiptName ? (
                 <>
                   {" · "}

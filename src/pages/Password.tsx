@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, ApiError } from "../api";
+import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { Banner, Field, PageHeader, useTitle } from "../components/ui";
 
@@ -32,7 +32,7 @@ export function Password() {
       setConfirm("");
       setMessage("Password updated.");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not update the password.");
+      setError(errorMessage(err, "Could not update the password."));
     } finally {
       setSaving(false);
     }

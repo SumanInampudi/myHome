@@ -12,8 +12,11 @@ export const kindLabel: Record<EntryKind, string> = {
   revenue: "Revenue",
 };
 
-export function entryHref(kind: EntryKind, id: string): string {
-  return `${pages[kind]}?focus=${encodeURIComponent(id)}`;
+export function entryHref(kind: EntryKind, id: string, opts?: { from?: "today"; day?: string }): string {
+  const q = new URLSearchParams({ focus: id });
+  if (opts?.from) q.set("from", opts.from);
+  if (opts?.day) q.set("day", opts.day);
+  return `${pages[kind]}?${q}`;
 }
 
 export function apiBook(kind: EntryKind): "expenses" | "investments" | "revenues" {

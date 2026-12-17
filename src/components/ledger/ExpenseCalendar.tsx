@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import leaf from "../../../brand/archive/logo-icon.svg";
-import { addMonths, formatDate, formatMonth, money, weekStartOfISO } from "../../format";
+import { addMonths, formatDateLong, formatMonthLong, moneyShort, moneyWhole, weekStartOfISO } from "../../format";
 import { Button, Icon } from "../ui";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -35,6 +35,19 @@ function weekSums(week: ({ date: string; day: number } | null)[], spendByDay: Ma
   return { outCents, inCents };
 }
 
+/** Short on phone, full amount on wider screens. Tip only wraps the short form. */
+function CalMoney({ cents }: { cents: number }) {
+  const full = moneyWhole(cents);
+  return (
+    <>
+      <span className="cal-money-short cal-tip" data-tip={full}>
+        {moneyShort(cents)}
+      </span>
+      <span className="cal-money-full">{full}</span>
+    </>
+  );
+}
+
 export function ExpenseCalendar({
   month,
   today,
@@ -45,6 +58,8 @@ export function ExpenseCalendar({
   monthInCents,
   onMonthChange,
   onSelectDay,
+  onEmptyAdd,
+  emptyAddLabel,
   mode = "split",
 }: {
   month: string;
@@ -56,6 +71,8 @@ export function ExpenseCalendar({
   monthInCents: number;
   onMonthChange: (month: string) => void;
   onSelectDay: (day: string) => void;
+  onEmptyAdd?: () => void;
+  emptyAddLabel?: string;
   mode?: CalendarMode;
 }) {
   const cells = monthCells(month);
@@ -68,6 +85,9 @@ export function ExpenseCalendar({
   const showOut = mode === "split" || mode === "out";
   const showIn = mode === "split" || mode === "in";
   const leafTone = mode === "out" || (mode === "split" && monthNet < 0) ? "out" : "in";
+  const monthEmpty =
+    mode === "out" ? monthOutCents === 0 : mode === "in" ? monthInCents === 0 : monthOutCents === 0 && monthInCents === 0;
+  const emptyNoun = mode === "in" ? "revenue" : mode === "out" ? "expenses" : "activity";
 
   return (
     <section className={["expense-calendar", `mode-${mode}`].join(" ")}>
@@ -78,24 +98,30 @@ export function ExpenseCalendar({
             ‹
           </Button>
           <div className="cal-title-group">
-            <strong>{formatMonth(month)}</strong>
+            <strong>{formatMonthLong(month)}</strong>
             <div className="cal-month-stats" data-month-total={month}>
               {showOut ? (
                 <span className="cal-stat out">
                   <em>{mode === "out" ? "Total" : "Out"}</em>
-                  <b>{money(monthOutCents)}</b>
+                  <b>
+                    <CalMoney cents={monthOutCents} />
+                  </b>
                 </span>
               ) : null}
               {showIn ? (
                 <span className="cal-stat in">
                   <em>{mode === "in" ? "Total" : "In"}</em>
-                  <b>{money(monthInCents)}</b>
+                  <b>
+                    <CalMoney cents={monthInCents} />
+                  </b>
                 </span>
               ) : null}
               {mode === "split" ? (
                 <span className={["cal-stat net", monthNet < 0 ? "negative" : ""].filter(Boolean).join(" ")}>
                   <em>Net</em>
-                  <b>{money(monthNet)}</b>
+                  <b>
+                    <CalMoney cents={monthNet} />
+                  </b>
                 </span>
               ) : null}
             </div>
@@ -111,7 +137,7 @@ export function ExpenseCalendar({
         ))}
         <span className="cal-week-label">Week</span>
       </div>
-      <div className={`cal-grid cal-slide-${slide}`} key={month} role="grid" aria-label={`${mode === "in" ? "Revenue" : mode === "out" ? "Expenses" : "Day report"} for ${formatMonth(month)}`}>
+      <div className={`cal-grid cal-slide-${slide}`} key={month} role="grid" aria-label={`${mode === "in" ? "Revenue" : mode === "out" ? "Expenses" : "Day report"} for ${formatMonthLong(month)}`}>
         {weeks.map((week, weekIndex) => {
           const { outCents, inCents } = weekSums(week, spendByDay, revenueByDay);
           const weekOut = showOut ? outCents : 0;
@@ -145,9 +171,9 @@ export function ExpenseCalendar({
                     data-cal-day={cell.date}
                     aria-pressed={selected}
                     aria-label={[
-                      formatDate(cell.date),
-                      hasOut ? `out ${money(spend!.totalCents)}` : null,
-                      hasIn ? `in ${money(revenue!.totalCents)}` : null,
+                      formatDateLong(cell.date),
+                      hasOut ? `out ${moneyWhole(spend!.totalCents)}` : null,
+                      hasIn ? `in ${moneyWhole(revenue!.totalCents)}` : null,
                       !hasOut && !hasIn ? "no activity" : null,
                     ]
                       .filter(Boolean)
@@ -155,8 +181,16 @@ export function ExpenseCalendar({
                     onClick={() => onSelectDay(cell.date)}
                   >
                     <span className="cal-day">{cell.day}</span>
-                    {hasOut ? <span className="cal-amount out">{money(spend!.totalCents)}</span> : null}
-                    {hasIn ? <span className="cal-amount in">{money(revenue!.totalCents)}</span> : null}
+                    {hasOut ? (
+                      <span className="cal-amount out">
+                        <CalMoney cents={spend!.totalCents} />
+                      </span>
+                    ) : null}
+                    {hasIn ? (
+                      <span className="cal-amount in">
+                        <CalMoney cents={revenue!.totalCents} />
+                      </span>
+                    ) : null}
                     {!hasOut && !hasIn ? <span className="cal-amount quiet">—</span> : null}
                   </button>
                 );
@@ -167,29 +201,42 @@ export function ExpenseCalendar({
                 role="gridcell"
                 aria-label={
                   mode === "in"
-                    ? `Week total ${money(weekIn)}`
+                    ? `Week total ${moneyWhole(weekIn)}`
                     : mode === "out"
-                      ? `Week total ${money(weekOut)}`
-                      : `Week out ${money(weekOut)}, in ${money(weekIn)}`
+                      ? `Week total ${moneyWhole(weekOut)}`
+                      : `Week out ${moneyWhole(weekOut)}, in ${moneyWhole(weekIn)}`
                 }
               >
                 <span className="cal-week-caption">Week</span>
-                {weekOut > 0 ? <strong className="out">{money(weekOut)}</strong> : null}
-                {weekIn > 0 ? <strong className="in">{money(weekIn)}</strong> : null}
+                {weekOut > 0 ? <strong className="out">{moneyWhole(weekOut)}</strong> : null}
+                {weekIn > 0 ? <strong className="in">{moneyWhole(weekIn)}</strong> : null}
                 {!hasWeek ? <strong className="quiet">—</strong> : null}
               </div>
             </div>
           );
         })}
       </div>
-      <p className="cal-hint">
-        <Icon name="calendar" />{" "}
-        {mode === "in"
-          ? "Tap a day to open its revenue."
-          : mode === "out"
-            ? "Tap a day to open its expenses."
-            : "Green is revenue, red is expenses. Tap a day for the day report."}
-      </p>
+      {monthEmpty ? (
+        <div className="cal-empty">
+          <p>
+            No {emptyNoun} in {formatMonthLong(month)} yet.
+          </p>
+          {onEmptyAdd ? (
+            <Button size="small" tone="primary" onClick={onEmptyAdd}>
+              <Icon name="plus" /> {emptyAddLabel ?? `Add ${mode === "in" ? "revenue" : "expense"}`}
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="cal-hint">
+          <Icon name="calendar" />{" "}
+          {mode === "in"
+            ? "Tap a day to open its revenue."
+            : mode === "out"
+              ? "Tap a day to open its expenses."
+              : "Green is revenue, red is expenses. Tap a day for the day report."}
+        </p>
+      )}
     </section>
   );
 }

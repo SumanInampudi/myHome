@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { errorMessage } from "../../api";
 import { SaveCancelled } from "../../closedMonth";
 import { formatDateTime } from "../../format";
 import type { LedgerLog } from "../../types";
@@ -35,7 +36,7 @@ export function ReviewThread({
       setNote("");
     } catch (err) {
       if (err instanceof SaveCancelled) return;
-      setError(err instanceof Error ? err.message : "Could not save that note.");
+      setError(errorMessage(err, "Could not save that note."));
     } finally {
       setSaving(false);
     }
@@ -54,7 +55,7 @@ export function ReviewThread({
       setNote("");
     } catch (err) {
       if (err instanceof SaveCancelled) return;
-      setError(err instanceof Error ? err.message : "Could not clear the review.");
+      setError(errorMessage(err, "Could not clear the review."));
     } finally {
       setSaving(false);
     }

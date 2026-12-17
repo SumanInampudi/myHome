@@ -1,4 +1,4 @@
-import { formatMonth, money } from "../../format";
+import { formatMonthLong, money } from "../../format";
 
 export function TrendChart({
   rows,
@@ -18,7 +18,7 @@ export function TrendChart({
               <i className="in" style={{ height: `${Math.max(row.revenueCents > 0 ? 4 : 0, (row.revenueCents / peak) * 100)}%` }} title={`Revenue ${money(row.revenueCents)}`} />
               <i className="out" style={{ height: `${Math.max(row.expensesCents > 0 ? 4 : 0, (row.expensesCents / peak) * 100)}%` }} title={`Expenses ${money(row.expensesCents)}`} />
             </div>
-            <span>{formatMonth(row.month)}</span>
+            <span>{formatMonthLong(row.month)}</span>
           </div>
         ))}
       </div>

@@ -1,4 +1,4 @@
-import { monthStartISO, todayISO, weekStartISO, yearStartISO } from "../../format";
+import { formatPeriodRange, monthStartISO, todayISO, weekStartISO, yearStartISO } from "../../format";
 import { IndianDateInput } from "../ui/inputs";
 
 export type PeriodId = "week" | "month" | "year" | "all" | "custom";
@@ -34,18 +34,26 @@ export function PeriodPicker({
   onFrom: (value: string) => void;
   onTo: (value: string) => void;
 }) {
+  const bounds = periodBounds(period, from, to);
+  const caption = formatPeriodRange(bounds.from, bounds.to);
+
   return (
     <div className="period-slim">
-      <label className="period-slim-pick">
-        <span>Period</span>
-        <select aria-label="Report period" value={period} onChange={(event) => onPeriod(event.target.value as PeriodId)}>
-          {options.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="period-slim-row">
+        <label className="period-slim-pick">
+          <span>Period</span>
+          <select aria-label="Report period" value={period} onChange={(event) => onPeriod(event.target.value as PeriodId)}>
+            {options.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="period-slim-caption" aria-live="polite">
+          {caption}
+        </p>
+      </div>
       {period === "custom" ? (
         <div className="period-slim-range">
           <IndianDateInput required label="From" value={from} onChange={onFrom} />

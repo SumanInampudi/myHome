@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Banner, Button, PageHeader, useTitle } from "../components/ui";
+import { CategoryLabel } from "../components/NamedLabel";
 import { entryHref } from "../entryLinks";
-import { addMonths, formatDate, formatMonth, money, todayISO } from "../format";
+import { addMonths, formatDateLong, formatMonthLong, money, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
 type Tile = {
@@ -38,7 +39,7 @@ export function Receipts() {
     <div className="page">
       <PageHeader
         title="Receipt wall"
-        lede={data ? `${formatMonth(data.month)} · ${withReceipt} of ${data.tiles.length} entries have a receipt` : "Every receipt for the month in one place."}
+        lede={data ? `${formatMonthLong(data.month)} · ${withReceipt} of ${data.tiles.length} entries have a receipt` : "Every receipt for the month in one place."}
         action={
           <div className="form-actions month-pick">
             <Button size="small" onClick={() => setMonth((value) => addMonths(value, -1))} aria-label="Previous month">
@@ -47,7 +48,7 @@ export function Receipts() {
             <select aria-label="Month" value={month} onChange={(event) => setMonth(event.target.value)}>
               {months.map((value) => (
                 <option key={value} value={value}>
-                  {formatMonth(value)}
+                  {formatMonthLong(value)}
                 </option>
               ))}
             </select>
@@ -73,7 +74,7 @@ export function Receipts() {
         ))}
       </div>
       {loading && !data ? <p className="empty">Loading receipts…</p> : null}
-      {data && tiles.length === 0 ? <p className="empty">Nothing to show for {formatMonth(month)}.</p> : null}
+      {data && tiles.length === 0 ? <p className="empty">Nothing to show for {formatMonthLong(month)}.</p> : null}
       <ul className="receipt-wall">
         {tiles.map((tile) => {
           const src = `/api/${tile.kind === "expense" ? "expenses" : "investments"}/${tile.id}/receipt`;
@@ -95,9 +96,9 @@ export function Receipts() {
                   <b>{money(tile.amountCents)}</b>
                   <span>
                     {tile.kind === "investment" ? "Investment · " : ""}
-                    {tile.label}
+                    {tile.kind === "expense" ? <CategoryLabel name={tile.label} /> : tile.label}
                   </span>
-                  <small>{formatDate(tile.date)}</small>
+                  <small>{formatDateLong(tile.date)}</small>
                 </span>
               </Link>
             </li>

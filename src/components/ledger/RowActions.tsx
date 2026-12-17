@@ -3,15 +3,19 @@ import { Icon } from "../ui/Icon";
 export function LockControl({ locked, onLock, pop }: { locked?: boolean; onLock?: () => void; pop?: boolean }) {
   if (locked) {
     return (
-      <span className={pop ? "icon-btn locked-only lock-pop" : "icon-btn locked-only"} title="Locked" aria-label="Locked">
+      <span
+        className={pop ? "icon-btn lock-locked lock-pop" : "icon-btn lock-locked"}
+        title="Locked"
+        aria-label="Locked"
+      >
         <Icon name="lock" />
       </span>
     );
   }
   if (!onLock) return null;
   return (
-    <button className="icon-btn" type="button" aria-label="Lock" title="Lock" onClick={onLock}>
-      <Icon name="lock" />
+    <button className="icon-btn lock-open" type="button" aria-label="Lock" title="Lock" onClick={onLock}>
+      <Icon name="unlock" />
     </button>
   );
 }

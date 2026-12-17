@@ -1,24 +1,24 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { api, ApiError, upload } from "../api";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { api, upload, errorMessage } from "../api";
 import { categoryFamily } from "../categoryFamily";
+import { categoryIcon } from "../categoryIcon";
+import { paymentIcon } from "../paymentIcon";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
 import { EntryMenu, NoteName } from "../components/ledger/EntryMenu";
-import { HistoryTip } from "../components/ledger/HistoryTip";
 import { ReceiptLink } from "../components/ledger/ReceiptLink";
-import { RepeatMonth } from "../components/ledger/RepeatMonth";
-import { EditActions, LockControl } from "../components/ledger/RowActions";
+import { LockControl } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
-import { Banner, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
 import { ExpenseCalendar } from "../components/ledger/ExpenseCalendar";
+import { LookupField } from "../components/ledger/LookupField";
 import { flyLeaf, flyMoney } from "../components/ledger/moneyFlight";
-import { formatDate, money, paiseToInput, todayISO } from "../format";
-import { entryHref } from "../entryLinks";
-import type { Expense, NamedOption, Revenue, TaxTag } from "../types";
+import { formatDateLong, money, paiseToInput, todayISO } from "../format";
+import type { Expense, NamedOption, Revenue } from "../types";
 import { useLoad } from "../useLoad";
-import { TAX_TAG_LABELS } from "../visuals";
+import { useStickyBannerOffset } from "../useStickyBanner";
 
-type ExpensePage = { entries: Expense[]; categories: NamedOption[]; closedMonths: string[] };
+type ExpensePage = { entries: Expense[]; categories: NamedOption[]; paymentMethods: NamedOption[]; closedMonths: string[] };
 type RevenuePage = { entries: Revenue[] };
 
 const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
@@ -43,9 +43,8 @@ export function Expenses() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [reviewOpen, setReviewOpen] = useState<string | null>(null);
-  const [repeating, setRepeating] = useState(false);
   const [savedCue, setSavedCue] = useState(false);
-  const [taxTag, setTaxTag] = useState<TaxTag | "">("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
   const [flashId, setFlashId] = useState<string | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -55,18 +54,26 @@ export function Expenses() {
   const [lockPopId, setLockPopId] = useState<string | null>(null);
   const [clipTick, setClipTick] = useState(0);
   const [clipNodId, setClipNodId] = useState<string | null>(null);
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = searchParams.get("focus");
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const cueTimer = useRef<number | null>(null);
   useTitle("Expenses · EvLeaf");
 
+  // Only prune when the loaded lists change — not when we select a just-created id
+  // before reload finishes, which would clear the new category/payment.
   useEffect(() => {
     if (!data) return;
-    if (!data.categories.some((category) => category.id === categoryId)) {
-      setCategoryId(data.categories[0]?.id ?? "");
+    if (categoryId && !data.categories.some((category) => category.id === categoryId)) {
+      setCategoryId("");
     }
-  }, [data, categoryId]);
+    if (paymentMethodId && !data.paymentMethods.some((method) => method.id === paymentMethodId)) {
+      setPaymentMethodId("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally data-only
+  }, [data]);
 
   const entries = data?.entries ?? [];
   const revenues = revenueData?.entries ?? [];
@@ -102,21 +109,27 @@ export function Expenses() {
     () => (selectedDay ? entries.filter((entry) => entry.spentOn === selectedDay) : []),
     [entries, selectedDay],
   );
-  const selectedDayRevenue = useMemo(
-    () => (selectedDay ? revenues.filter((entry) => entry.receivedOn === selectedDay) : []),
-    [revenues, selectedDay],
-  );
   const selectedDayOut = selectedDayEntries.reduce((sum, entry) => sum + entry.amountCents, 0);
-  const selectedDayIn = selectedDayRevenue.reduce((sum, entry) => sum + entry.amountCents, 0);
-  const selectedDayNet = selectedDayIn - selectedDayOut;
+  useStickyBannerOffset(Boolean(selectedDay));
 
   useEffect(() => {
     if (!focusId || !data) return;
     const target = data.entries.find((entry) => entry.id === focusId);
+    const from = searchParams.get("from");
+    const dayParam = searchParams.get("day");
     setSearchParams((params) => {
       params.delete("focus");
+      params.delete("from");
+      params.delete("day");
       return params;
     }, { replace: true });
+    if (from === "today") {
+      const q = new URLSearchParams({ view: "today" });
+      if (dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam)) q.set("day", dayParam);
+      setReturnTo(`/books/reports?${q}`);
+    } else {
+      setReturnTo(null);
+    }
     if (!target) return;
     setCalendarMonth(target.spentOn.slice(0, 7));
     setSelectedDay(target.spentOn);
@@ -127,7 +140,7 @@ export function Expenses() {
       document.getElementById(`entry-${focusId}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
     }, 80);
     window.setTimeout(() => setFlashId((current) => (current === focusId ? null : current)), 3200);
-  }, [focusId, data, setSearchParams]);
+  }, [focusId, data, searchParams, setSearchParams]);
 
   function flashSaved() {
     setSavedCue(true);
@@ -144,7 +157,7 @@ export function Expenses() {
     setAdding(false);
     setAmount("");
     setNote("");
-    setTaxTag("");
+    setPaymentMethodId("");
     setSpentOn(todayISO());
     setReceiptFile(null);
     setFileKey((key) => key + 1);
@@ -154,7 +167,6 @@ export function Expenses() {
     resetForm();
     setSpentOn(day);
     setAdding(true);
-    setCategoryId(data?.categories[0]?.id ?? "");
     setCalendarMonth(day.slice(0, 7));
     setSelectedDay(day);
     setCalendarCollapsed(true);
@@ -172,6 +184,12 @@ export function Expenses() {
   }
 
   function workDone() {
+    if (returnTo) {
+      const path = returnTo;
+      setReturnTo(null);
+      navigate(path);
+      return;
+    }
     setSelectedDay(null);
     setCalendarCollapsed(false);
     setCalGrew(true);
@@ -193,7 +211,7 @@ export function Expenses() {
     setAmount(paiseToInput(entry.amountCents));
     setSpentOn(entry.spentOn);
     setNote(entry.note);
-    setTaxTag(entry.taxTag ?? "");
+    setPaymentMethodId(entry.paymentMethodId ?? "");
     setCategoryId(entry.categoryId);
     setReceiptFile(null);
     setFileKey((key) => key + 1);
@@ -212,12 +230,28 @@ export function Expenses() {
       await reload();
       window.setTimeout(() => setLockPopId((id) => (id === entry.id ? null : id)), 720);
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not lock that expense.");
+      setFormError(errorMessage(err, "Could not lock that expense."));
     }
   }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!spentOn) {
+      setFormError("Choose a date.");
+      return;
+    }
+    if (!amount.trim()) {
+      setFormError("Enter an amount.");
+      return;
+    }
+    if (!paymentMethodId) {
+      setFormError("Choose a payment method.");
+      return;
+    }
+    if (!categoryId) {
+      setFormError("Choose a category.");
+      return;
+    }
     if (receiptFile && receiptFile.size > 5 * 1024 * 1024) {
       setFormError("Receipts must be 5 MB or smaller.");
       return;
@@ -232,7 +266,7 @@ export function Expenses() {
     try {
       const saved = await api<Expense>(editingId ? `/api/expenses/${editingId}` : "/api/expenses", {
         method: editingId ? "PATCH" : "POST",
-        body: JSON.stringify({ amount, spentOn, note, categoryId, taxTag: taxTag || null }),
+        body: JSON.stringify({ amount, spentOn, note, categoryId, paymentMethodId }),
       });
       const launch = editingId ? null : amountRef.current?.getBoundingClientRect() ?? null;
       if (receiptFile) {
@@ -241,7 +275,7 @@ export function Expenses() {
         } catch (err) {
           setAdding(false);
           setEditing(saved.id);
-          setFormError(err instanceof ApiError ? `Saved, but the receipt did not upload. ${err.message}` : "Saved, but the receipt did not upload.");
+          setFormError(`Saved, but the receipt did not upload. ${errorMessage(err)}`);
           await reload();
           return;
         }
@@ -271,7 +305,7 @@ export function Expenses() {
         }
       }
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not save that expense.");
+      setFormError(errorMessage(err, "Could not save that expense."));
     } finally {
       setSaving(false);
     }
@@ -312,7 +346,7 @@ export function Expenses() {
       await reload();
       window.setTimeout(() => setClipNodId((id) => (id === entry.id ? null : id)), 500);
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not attach that receipt.");
+      setFormError(errorMessage(err, "Could not attach that receipt."));
     }
   }
 
@@ -325,7 +359,7 @@ export function Expenses() {
       await api(`/api/expenses/${editing}/receipt`, { method: "DELETE" });
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not remove that receipt.");
+      setFormError(errorMessage(err, "Could not remove that receipt."));
     }
   }
 
@@ -349,94 +383,118 @@ export function Expenses() {
       {savedCue ? <p className="saved-cue" aria-live="polite">Saved · next line</p> : null}
       <div className="expense-editor-main">
         <label className="exp-field exp-date">
-          <span>Date</span>
+          <span>
+            Date <i aria-hidden="true">*</i>
+          </span>
           <IndianDateInput required label="Date" value={spentOn} onChange={setSpentOn} />
         </label>
         <label className="exp-field exp-amount">
-          <span>Amount</span>
+          <span>
+            Amount <i aria-hidden="true">*</i>
+          </span>
           <RupeeInput ref={amountRef} required value={amount} onChange={setAmount} />
         </label>
-        <label className="exp-field exp-pay">
-          <span>Payment</span>
-          <select aria-label="Payment" value={taxTag} onChange={(event) => setTaxTag(event.target.value as TaxTag | "")}>
-            <option value="">Choose</option>
-            {Object.entries(TAX_TAG_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="exp-field exp-category">
-          <span>Category</span>
-          <select required aria-label="Category" value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-            {data?.categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <LookupField
+          className="exp-pay"
+          label="Payment"
+          required
+          options={data?.paymentMethods ?? []}
+          value={paymentMethodId}
+          onChange={setPaymentMethodId}
+          createNoun="payment method"
+          namePlaceholder="e.g. Card"
+          iconOf={paymentIcon}
+          onCreate={async (name) => {
+            const created = await api<{ id: string; name: string }>("/api/payment-methods", {
+              method: "POST",
+              body: JSON.stringify({ name }),
+            });
+            void reload();
+            return created;
+          }}
+        />
+        <LookupField
+          className="exp-category"
+          label="Category"
+          required
+          options={data?.categories ?? []}
+          value={categoryId}
+          onChange={setCategoryId}
+          createNoun="category"
+          iconOf={categoryIcon}
+          onCreate={async (name) => {
+            const created = await api<{ id: string; name: string }>("/api/expense-categories", {
+              method: "POST",
+              body: JSON.stringify({ name }),
+            });
+            void reload();
+            return created;
+          }}
+        />
         <label className="exp-field exp-note">
           <span>Note</span>
           <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
         <div className="expense-editor-foot">
-          <label key={clipTick} className={clipTick ? "icon-btn clip-nod" : "icon-btn"} title="Attach a receipt">
-            <Icon name="paperclip" />
-            <input
-              key={fileKey}
-              className="sr-only"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
-              onChange={(event) => {
-                const file = event.target.files?.[0] ?? null;
-                setReceiptFile(file);
-                if (file) setClipTick((n) => n + 1);
-              }}
-            />
-          </label>
-          {editingEntry?.receiptName ? <ReceiptLink kind="expenses" id={editingEntry.id} name={editingEntry.receiptName} /> : null}
-          {editingEntry?.receiptName ? (
-            <button className="text-btn" type="button" onClick={() => void removeReceipt()}>
-              Remove
-            </button>
-          ) : null}
-          {receiptFile ? <span className="file-name">{receiptFile.name}</span> : null}
-          <EditActions saving={saving} onCancel={resetForm} />
+          <div className="sheet-receipt-row">
+            <label key={clipTick} className={clipTick ? "icon-btn clip-nod" : "icon-btn"} title="Attach a receipt">
+              <Icon name="paperclip" />
+              <input
+                key={fileKey}
+                className="sr-only"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  setReceiptFile(file);
+                  if (file) setClipTick((n) => n + 1);
+                }}
+              />
+            </label>
+            {editingEntry?.receiptName ? <ReceiptLink kind="expenses" id={editingEntry.id} name={editingEntry.receiptName} /> : null}
+            {editingEntry?.receiptName ? (
+              <button className="text-btn" type="button" onClick={() => void removeReceipt()}>
+                Remove
+              </button>
+            ) : null}
+            {receiptFile ? <span className="file-name">{receiptFile.name}</span> : null}
+          </div>
+          <div className="sheet-actions">
+            <Button type="button" onClick={resetForm} disabled={saving}>
+              Cancel
+            </Button>
+            <Button tone="primary" type="submit" disabled={saving}>
+              {saving ? "Saving…" : editing ? "Save changes" : "Add expense"}
+            </Button>
+          </div>
         </div>
       </div>
     </form>
   );
 
+  const sheetOpen = adding || Boolean(editing);
+
   return (
     <div className="page">
       <PageHeader
         title="Expenses"
-        lede={loading ? "Loading…" : `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${money(total)}${reviewCount ? ` · ${reviewCount} to review` : ""}`}
+        lede={
+          selectedDay
+            ? undefined
+            : loading
+              ? "Loading…"
+              : `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${money(total)}${reviewCount ? ` · ${reviewCount} to review` : ""}`
+        }
         action={
-          <div className="form-actions">
-            <Button pressed={repeating} onClick={() => setRepeating((open) => !open)} disabled={loading}>
-              Repeat last month
+          selectedDay ? undefined : (
+            <Button tone="primary" className="btn-icon" onClick={() => beginAdd()} disabled={adding} aria-label="New expense" title="New expense">
+              <Icon name="plus" />
             </Button>
-            <Button tone="primary" onClick={() => beginAdd()} disabled={adding}>
-              <Icon name="plus" /> New expense
-            </Button>
-          </div>
+          )
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {formError ? <Banner tone="error">{formError}</Banner> : null}
-      {repeating ? (
-        <RepeatMonth
-          entries={entries}
-          onClose={() => setRepeating(false)}
-          onSaved={async () => {
-            setRepeating(false);
-            await reload();
-          }}
-        />
-      ) : null}
+      {formError && !(adding || editing) ? <Banner tone="error">{formError}</Banner> : null}
         {loading ? <p className="empty">Loading expenses…</p> : null}
         {!calendarCollapsed ? (
           <div className={calGrew ? "cal-grow" : undefined}>
@@ -457,96 +515,57 @@ export function Expenses() {
               setEditing(null);
             }}
             onSelectDay={openDay}
+            onEmptyAdd={() => beginAdd(calendarMonth === today.slice(0, 7) ? today : `${calendarMonth}-01`)}
+            emptyAddLabel="Add expense"
           />
           </div>
         ) : null}
         {selectedDay ? (
-          <section className="day-panel" aria-label={`Day report for ${formatDate(selectedDay)}`}>
+          <section className="day-panel" aria-label={`Day report for ${formatDateLong(selectedDay)}`}>
             <header className="day-panel-head">
-              <div>
-                <strong>{formatDate(selectedDay)}</strong>
-                <div className="day-report-stats">
-                  <span className="cal-stat out">
-                    <em>Out</em>
-                    <b data-day-total={selectedDay}>{money(selectedDayOut)}</b>
-                  </span>
-                  <span className="cal-stat in">
-                    <em>In</em>
-                    <b>{money(selectedDayIn)}</b>
-                  </span>
-                  <span className={["cal-stat net", selectedDayNet < 0 ? "negative" : ""].filter(Boolean).join(" ")}>
-                    <em>Net</em>
-                    <b>{money(selectedDayNet)}</b>
-                  </span>
-                </div>
+              <div className="day-panel-head-main">
+                <button
+                  className="icon-btn day-back"
+                  type="button"
+                  aria-label={returnTo ? "Back to today’s transactions" : "Back to calendar"}
+                  title="Back"
+                  onClick={workDone}
+                >
+                  <Icon name="back" />
+                </button>
+                <strong>{formatDateLong(selectedDay)}</strong>
               </div>
               <div className="form-actions">
                 <Button size="small" onClick={() => beginAdd(selectedDay)} disabled={adding && spentOn === selectedDay}>
-                  <Icon name="plus" /> Add expense
+                  <Icon name="plus" />
+                  <span className="day-add-label">Add</span>
                 </Button>
                 {showWorkDone ? (
                   <Button tone="primary" size="small" onClick={workDone}>
                     <Icon name="check" /> Work Done
                   </Button>
-                ) : (
-                  <button
-                    className="text-btn"
-                    type="button"
-                    onClick={workDone}
-                  >
-                    Back to calendar
-                  </button>
-                )}
+                ) : null}
               </div>
             </header>
-            {adding && spentOn === selectedDay ? <div className="editor-band">{editor}</div> : null}
             <div className="day-report-sections">
               <section className="day-report-block">
-                <h3>Expenses</h3>
                 <ul className="day-panel-list">
                   {selectedDayEntries.length === 0 ? <li className="day-empty">No expenses this day.</li> : null}
-                  {selectedDayEntries.map((entry) =>
-                    editing === entry.id ? (
-                      <li key={entry.id} className="editor-band">
-                        {editor}
-                      </li>
-                    ) : (
+                  {selectedDayEntries.map((entry) => (
                       <li
                         key={entry.id}
                         id={`entry-${entry.id}`}
-                        className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : ""].filter(Boolean).join(" ") || undefined}
+                        className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : "", editing === entry.id ? "editing" : ""].filter(Boolean).join(" ") || undefined}
                       >
                         <div className="day-item">
                           <NoteName
                             name={entry.categoryName}
-                            note={[entry.note, entry.taxTag ? TAX_TAG_LABELS[entry.taxTag] : ""].filter(Boolean).join("\n")}
+                            note={[entry.note, entry.paymentMethodName].filter(Boolean).join("\n")}
                             family={categoryFamily(entry.categoryName)}
+                            icon={categoryIcon(entry.categoryName)}
                           />
                           <strong className="amount-out">{money(entry.amountCents)}</strong>
                           <span className="day-tools">
-                            {entry.locked ? <span className={lockPopId === entry.id ? "locked-mark lock-pop" : "locked-mark"}>Locked</span> : null}
-                            {entry.receiptName ? (
-                              <span className={clipNodId === entry.id ? "clip-nod" : undefined}>
-                                <ReceiptLink compact kind="expenses" id={entry.id} name={entry.receiptName} />
-                              </span>
-                            ) : entry.locked ? null : (
-                              <label className="icon-btn" title="Attach a receipt">
-                                <Icon name="paperclip" />
-                                <span className="sr-only">Attach a receipt</span>
-                                <input
-                                  className="sr-only"
-                                  type="file"
-                                  accept="image/jpeg,image/png,image/webp,application/pdf"
-                                  aria-label={`Attach a receipt for ${entry.categoryName}`}
-                                  onChange={(event) => {
-                                    const file = event.target.files?.[0];
-                                    event.target.value = "";
-                                    if (file) void attachReceipt(entry, file);
-                                  }}
-                                />
-                              </label>
-                            )}
-                            <HistoryTip entries={entry.log} />
                             <LockControl locked={entry.locked} pop={lockPopId === entry.id} onLock={entry.locked ? undefined : () => void lockExpense(entry)} />
                             {entry.locked ? null : (
                               <button className="icon-btn" type="button" aria-label="Edit" title="Edit" onClick={() => beginEdit(entry)}>
@@ -556,6 +575,12 @@ export function Expenses() {
                             <EntryMenu
                               needsReview={entry.needsReview}
                               log={entry.log}
+                              locked={entry.locked}
+                              receiptName={entry.receiptName}
+                              receiptKind="expenses"
+                              receiptId={entry.id}
+                              clipNod={clipNodId === entry.id}
+                              onAttachReceipt={(file) => void attachReceipt(entry, file)}
                               onReview={() => setReviewOpen((id) => (id === entry.id ? null : entry.id))}
                             />
                           </span>
@@ -570,44 +595,27 @@ export function Expenses() {
                           />
                         ) : null}
                       </li>
-                    ),
-                  )}
-                  <li className="day-add-row">
-                    <button type="button" className="day-add-btn" onClick={() => beginAdd(selectedDay)} disabled={adding && spentOn === selectedDay && !editing}>
-                      <Icon name="plus" />
-                      <span>Add expense for {formatDate(selectedDay)}</span>
-                    </button>
-                  </li>
-                </ul>
-              </section>
-              <section className="day-report-block">
-                <h3>
-                  Revenue
-                  <Link className="text-btn" to="/books/revenue">
-                    Open revenue
-                  </Link>
-                </h3>
-                <ul className="day-panel-list">
-                  {selectedDayRevenue.length === 0 ? <li className="day-empty">No revenue this day.</li> : null}
-                  {selectedDayRevenue.map((entry) => (
-                    <li key={entry.id}>
-                      <div className="day-item">
-                        <NoteName name={entry.componentName} note={entry.note} />
-                        <strong className="amount-in">{money(entry.amountCents)}</strong>
-                        <span className="day-tools">
-                          <Link className="text-btn" to={entryHref("revenue", entry.id)}>
-                            Open
-                          </Link>
-                        </span>
-                      </div>
-                    </li>
                   ))}
+                  {selectedDayEntries.length > 0 ? (
+                    <li className="day-total-row">
+                      <span>Total</span>
+                      <strong className="amount-out" data-day-total={selectedDay}>{money(selectedDayOut)}</strong>
+                    </li>
+                  ) : null}
                 </ul>
               </section>
             </div>
           </section>
         ) : null}
 
+      <BottomSheet
+        open={sheetOpen}
+        title={editing ? "Edit expense" : "New expense"}
+        onClose={resetForm}
+      >
+        {formError ? <Banner tone="error">{formError}</Banner> : null}
+        {editor}
+      </BottomSheet>
     </div>
   );
 }

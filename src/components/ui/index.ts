@@ -3,6 +3,7 @@ export { BrandLockup } from "./BrandLockup";
 export { Banner } from "./Banner";
 export { BarList } from "./BarList";
 export { Boot, Empty } from "./Empty";
+export { BottomSheet } from "./BottomSheet";
 export { Button } from "./Button";
 export { DataTable, type Column } from "./DataTable";
 export { Field } from "./Field";

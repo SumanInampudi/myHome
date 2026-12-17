@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { entryHref } from "../../entryLinks";
-import { formatDate, money, shiftISODate, todayISO } from "../../format";
+import { formatDateLong, money, shiftISODate, todayISO } from "../../format";
 import type { Expense, Investment, Revenue } from "../../types";
-import { TAX_TAG_LABELS } from "../../visuals";
 import { Banner, Boot, Button } from "../ui";
+import { CategoryLabel, PaymentLabel } from "../NamedLabel";
 import { useLoad } from "../../useLoad";
 
 type ExpensePage = { entries: Expense[] };
@@ -19,15 +19,35 @@ type DayLine = {
   note: string;
   amountCents: number;
   meta: string;
+  paymentMethodName?: string;
   at: string;
 };
 
 export function DayTransactions() {
   const today = todayISO();
-  const [day, setDay] = useState(today);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const dayParam = searchParams.get("day");
+  const [day, setDay] = useState(() => (dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : today));
   const expenses = useLoad(() => api<ExpensePage>("/api/expenses"));
   const revenues = useLoad(() => api<RevenuePage>("/api/revenues"));
   const investments = useLoad(() => api<InvestmentPage>("/api/investments"));
+
+  useEffect(() => {
+    if (dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) && dayParam !== day) setDay(dayParam);
+  }, [dayParam, day]);
+
+  function pickDay(next: string) {
+    setDay(next);
+    setSearchParams(
+      (params) => {
+        params.set("view", "today");
+        if (next === today) params.delete("day");
+        else params.set("day", next);
+        return params;
+      },
+      { replace: true },
+    );
+  }
 
   const loading = (expenses.loading && !expenses.data) || (revenues.loading && !revenues.data) || (investments.loading && !investments.data);
   const error = expenses.error || revenues.error || investments.error;
@@ -58,7 +78,8 @@ export function DayTransactions() {
         title: entry.categoryName,
         note: entry.note,
         amountCents: entry.amountCents,
-        meta: [entry.taxTag ? TAX_TAG_LABELS[entry.taxTag] : "", entry.enteredByName].filter(Boolean).join(" · "),
+        meta: [entry.paymentMethodName, entry.enteredByName].filter(Boolean).join(" · "),
+        paymentMethodName: entry.paymentMethodName,
         at: entry.createdAt,
       })),
       ...dayRevenue.map((entry) => ({
@@ -84,7 +105,7 @@ export function DayTransactions() {
   }, [dayExpenses, dayRevenue, dayInvested]);
 
   const isToday = day === today;
-  const label = isToday ? "Today" : formatDate(day);
+  const label = isToday ? "Today" : formatDateLong(day);
 
   function reloadAll() {
     void expenses.reload();
@@ -95,18 +116,18 @@ export function DayTransactions() {
   return (
     <div className="day-tx">
       <div className="day-tx-nav" role="group" aria-label="Choose day">
-        <Button size="small" aria-label="Previous day" onClick={() => setDay((value) => shiftISODate(value, -1))}>
+        <Button size="small" aria-label="Previous day" onClick={() => pickDay(shiftISODate(day, -1))}>
           ‹
         </Button>
         <div className="day-tx-date">
           <strong>{label}</strong>
           <span>{isToday ? "All books activity" : "Earlier day"}</span>
         </div>
-        <Button size="small" aria-label="Next day" disabled={isToday} onClick={() => setDay((value) => shiftISODate(value, 1))}>
+        <Button size="small" aria-label="Next day" disabled={isToday} onClick={() => pickDay(shiftISODate(day, 1))}>
           ›
         </Button>
         {!isToday ? (
-          <Button size="small" onClick={() => setDay(today)}>
+          <Button size="small" onClick={() => pickDay(today)}>
             Jump to today
           </Button>
         ) : null}
@@ -130,37 +151,42 @@ export function DayTransactions() {
               {investedCents ? ` · ${money(investedCents)} invested` : ""}
             </p>
             <div className="day-report-stats">
-              <span className="cal-stat in">
-                <em>In</em>
-                <b>{money(inCents)}</b>
-              </span>
               <span className="cal-stat out">
-                <em>Out</em>
                 <b>{money(outCents)}</b>
               </span>
-              <span className="cal-stat">
-                <em>Invested</em>
-                <b>{money(investedCents)}</b>
-              </span>
+              {inCents > 0 ? (
+                <span className="cal-stat in">
+                  <b>{money(inCents)}</b>
+                </span>
+              ) : null}
+              {investedCents > 0 ? (
+                <span className="cal-stat">
+                  <em>Invested</em>
+                  <b>{money(investedCents)}</b>
+                </span>
+              ) : null}
             </div>
           </section>
 
           {lines.length === 0 ? (
-            <p className="empty">Nothing posted on {formatDate(day)}. Step back a day to scan earlier activity.</p>
+            <p className="empty">Nothing posted on {formatDateLong(day)}. Step back a day to scan earlier activity.</p>
           ) : (
-            <section className="settle-log">
+            <section className="settle-log day-tx-log">
               <h2>Transactions</h2>
               <ul>
                 {lines.map((line) => (
                   <li key={`${line.kind}-${line.id}`}>
-                    <time>{line.kind === "expense" ? "Out" : line.kind === "revenue" ? "In" : "Invest"}</time>
-                    <span>
-                      {line.title}
-                      {line.note ? <i>{line.note}</i> : null}
-                    </span>
-                    <b className={line.kind === "expense" ? "amount-out" : "amount-in"}>{money(line.amountCents)}</b>
-                    <Link className="text-btn" to={entryHref(line.kind, line.id)}>
-                      Open
+                    <Link className="day-tx-link" to={entryHref(line.kind, line.id, { from: "today", day })}>
+                      <span>
+                        {line.kind === "expense" ? <CategoryLabel name={line.title} /> : line.title}
+                        {line.kind === "expense" && line.paymentMethodName ? (
+                          <i>
+                            <PaymentLabel name={line.paymentMethodName} />
+                          </i>
+                        ) : null}
+                        {line.note ? <i>{line.note}</i> : null}
+                      </span>
+                      <b className={line.kind === "expense" ? "amount-out" : "amount-in"}>{money(line.amountCents)}</b>
                     </Link>
                   </li>
                 ))}

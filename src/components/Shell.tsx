@@ -1,11 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import mark from "../../brand/archive/logo-icon.svg";
-import flag from "../../brand/signs/evleaf-feather-flag.jpg";
-import monument from "../../brand/signs/evleaf-monument-sign.jpg";
-import wall from "../../brand/signs/evleaf-wall-sign.jpg";
-import wayfinding from "../../brand/signs/evleaf-wayfinding-sign.jpg";
+import bannerPhoto from "../../brand/signs/evleaf-wall-sign.jpg";
 import { useAuth } from "../auth";
+import { ThemeToggle } from "./ThemeToggle";
 import { TextButton, TextLink } from "./ui";
 
 const links = [
@@ -33,13 +31,6 @@ const moreGroups = [
       { to: "/books/revenue-components", label: "Components" },
     ],
   },
-];
-
-const bannerPhotos = [
-  { src: wall, alt: "" },
-  { src: wayfinding, alt: "" },
-  { src: monument, alt: "" },
-  { src: flag, alt: "" },
 ];
 
 function MoreMenu() {
@@ -156,9 +147,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="app-shell">
       <header className="top-banner">
         <div className="banner-photos" aria-hidden="true">
-          {bannerPhotos.map((photo) => (
-            <img key={photo.src} src={photo.src} alt={photo.alt} />
-          ))}
+          <img src={bannerPhoto} alt="" />
         </div>
         <div className="banner-row">
           <NavLink to="/books" end className="banner-brand" aria-label="EvLeaf overview">
@@ -170,6 +159,7 @@ export function Shell({ children }: { children: ReactNode }) {
             Site mode
           </Link>
           <div className="banner-user">
+            <ThemeToggle />
             <b>{user?.name}</b>
             <TextLink to="/books/password">Password</TextLink>
             <TextButton onClick={() => void signOut()}>Sign out</TextButton>

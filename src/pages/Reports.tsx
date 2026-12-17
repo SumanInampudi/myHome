@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { DayTransactions } from "../components/reports/DayTransactions";
 import { ExpenseReports } from "../components/reports/ExpenseReports";
@@ -19,11 +20,38 @@ const MENU_LEDE: Record<ReportMenu, string> = {
   today: "Scan today’s books activity, or step back a day at a time.",
 };
 
+function menuFromView(view: string | null): ReportMenu {
+  if (view === "today" || view === "expenses" || view === "revenue" || view === "trend") return view;
+  return "trend";
+}
+
 export function Reports() {
-  const [menu, setMenu] = useState<ReportMenu>("trend");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [menu, setMenu] = useState<ReportMenu>(() => menuFromView(searchParams.get("view")));
   const [period, setPeriod] = useState<PeriodId>("week");
   const [from, setFrom] = useState(monthStartISO);
   const [to, setTo] = useState(todayISO);
+
+  useEffect(() => {
+    setMenu(menuFromView(searchParams.get("view")));
+  }, [searchParams]);
+
+  function selectMenu(next: ReportMenu) {
+    setMenu(next);
+    setSearchParams(
+      (params) => {
+        if (next === "trend") {
+          params.delete("view");
+          params.delete("day");
+        } else {
+          params.set("view", next);
+          if (next !== "today") params.delete("day");
+        }
+        return params;
+      },
+      { replace: true },
+    );
+  }
   const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
   const expenses = useLoad(() => api<{ entries: Expense[] }>("/api/expenses"));
   const revenues = useLoad(() => api<{ entries: Revenue[] }>("/api/revenues"));
@@ -77,16 +105,16 @@ export function Reports() {
       <PageHeader title="Reports" lede={MENU_LEDE[menu]} />
 
       <div className="report-menu" role="tablist" aria-label="Report views">
-        <Button pressed={menu === "trend"} onClick={() => setMenu("trend")}>
+        <Button pressed={menu === "trend"} onClick={() => selectMenu("trend")}>
           In & out
         </Button>
-        <Button pressed={menu === "expenses"} onClick={() => setMenu("expenses")}>
+        <Button pressed={menu === "expenses"} onClick={() => selectMenu("expenses")}>
           Expense Reports
         </Button>
-        <Button pressed={menu === "revenue"} onClick={() => setMenu("revenue")}>
+        <Button pressed={menu === "revenue"} onClick={() => selectMenu("revenue")}>
           Revenue Reports
         </Button>
-        <Button pressed={menu === "today"} onClick={() => setMenu("today")}>
+        <Button pressed={menu === "today"} onClick={() => selectMenu("today")}>
           Today’s transactions
         </Button>
       </div>

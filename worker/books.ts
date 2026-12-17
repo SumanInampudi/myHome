@@ -3,7 +3,7 @@ import { logsByEntity } from "./activity";
 import { istStartUtc, numberOf, optionalDay } from "./db";
 import { InputError } from "./errors";
 import { closedMonthList, istMonth, parseMonth, shiftMonth } from "./months";
-import { addDays, csvText, mondayOf, rupeesPlain, slashDate, taxLabel } from "./pure";
+import { addDays, csvText, mondayOf, rupeesPlain, slashDate } from "./pure";
 import { istToday } from "./reports";
 import type { AppEnv } from "./types";
 
@@ -150,8 +150,10 @@ export function registerBooks(app: Hono<AppEnv>) {
     if (book === "expenses") {
       const filter = range("e.spent_on");
       const { results } = await c.env.DB.prepare(
-        `SELECT e.id, e.spent_on, c.name AS category_name, e.amount_cents, e.tax_tag, e.note, e.receipt_name, u.name AS entered_by_name, e.needs_review
-         FROM expenses e JOIN expense_categories c ON c.id = e.category_id JOIN users u ON u.id = e.entered_by
+        `SELECT e.id, e.spent_on, c.name AS category_name, e.amount_cents, pm.name AS payment_method_name, e.note, e.receipt_name, u.name AS entered_by_name, e.needs_review
+         FROM expenses e JOIN expense_categories c ON c.id = e.category_id
+         LEFT JOIN payment_methods pm ON pm.id = e.payment_method_id
+         JOIN users u ON u.id = e.entered_by
          ${filter.sql} ORDER BY e.spent_on, e.created_at`,
       )
         .bind(...filter.binds)
@@ -162,7 +164,7 @@ export function registerBooks(app: Hono<AppEnv>) {
           slashDate(String(row.spent_on)),
           row.category_name,
           rupeesPlain(numberOf(row.amount_cents)),
-          taxLabel(row.tax_tag as string | null),
+          String(row.payment_method_name ?? ""),
           row.note ?? "",
           row.receipt_name ?? "",
           row.receipt_name ? `${origin}/api/expenses/${row.id}/receipt` : "",

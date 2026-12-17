@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError } from "../../api";
-import { addMonths, formatDate, formatMonth, money, todayISO } from "../../format";
+import { api, errorMessage } from "../../api";
+import { addMonths, formatDateLong, formatMonthLong, money, todayISO } from "../../format";
 import { useLoad } from "../../useLoad";
 import { Banner, Button } from "../ui";
+import { CategoryLabel } from "../NamedLabel";
 
 type Flagged = {
   kind: "expense" | "investment" | "revenue";
@@ -51,7 +52,7 @@ export function MonthSheet() {
       await api(`/api/month-closes/${month}`, { method: "PUT", body: JSON.stringify({ isClosed }) });
       await reload();
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Could not update that month.");
+      setActionError(errorMessage(err, "Could not update that month."));
     } finally {
       setSaving(false);
     }
@@ -63,7 +64,7 @@ export function MonthSheet() {
       <div className="panel-head">
         <h2>
           Month sheet
-          <span className="month-sheet-name">{formatMonth(month)}</span>
+          <span className="month-sheet-name">{formatMonthLong(month)}</span>
           {ready?.isClosed ? <span className="closed-mark">Closed</span> : null}
         </h2>
         <div className="form-actions no-print">
@@ -113,7 +114,7 @@ export function MonthSheet() {
               ) : (
                 ready.byCategory.map((row) => (
                   <div className="sheet-line" key={row.name}>
-                    <span>{row.name}</span>
+                    <CategoryLabel name={row.name} />
                     <b>{money(row.totalCents)}</b>
                   </div>
                 ))
@@ -141,7 +142,7 @@ export function MonthSheet() {
               {ready.flagged.map((item) => (
                 <Link className="sheet-line" key={`${item.kind}-${item.id}`} to={kindPage[item.kind]} title={item.note || undefined}>
                   <span>
-                    {kindLabel[item.kind]} · {item.label} · {formatDate(item.date)}
+                    {kindLabel[item.kind]} · {item.kind === "expense" ? <CategoryLabel name={item.label} /> : item.label} · {formatDateLong(item.date)}
                   </span>
                   <b>{money(item.amountCents)}</b>
                 </Link>

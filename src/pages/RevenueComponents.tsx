@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { api, ApiError } from "../api";
-import { EditActions } from "../components/ledger/RowActions";
-import { Banner, Button, Icon, PageHeader, useTitle } from "../components/ui";
+import { api, errorMessage } from "../api";
+import { Banner, BottomSheet, Button, Icon, PageHeader, useTitle } from "../components/ui";
 import type { NamedOption } from "../types";
 import { useLoad } from "../useLoad";
 
@@ -18,6 +17,7 @@ export function RevenueComponents() {
 
   const components = data?.components ?? [];
   const editingRow = components.find((component) => component.id === editing);
+  const sheetOpen = adding || Boolean(editing);
 
   function reset() {
     setAdding(false);
@@ -44,7 +44,7 @@ export function RevenueComponents() {
       reset();
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not save that revenue component.");
+      setFormError(errorMessage(err, "Could not save that revenue component."));
     } finally {
       setSaving(false);
     }
@@ -59,16 +59,9 @@ export function RevenueComponents() {
       if (editing === component.id) reset();
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not remove that revenue component.");
+      setFormError(errorMessage(err, "Could not remove that revenue component."));
     }
   }
-
-  const editor = (
-    <form className="inline-form" onSubmit={(event) => void onSubmit(event)}>
-      <input className="grow" required minLength={2} maxLength={40} aria-label="Revenue component name" placeholder="Component name" value={name} onChange={(event) => setName(event.target.value)} />
-      <EditActions saving={saving} onCancel={reset} />
-    </form>
-  );
 
   return (
     <div className="page">
@@ -76,15 +69,21 @@ export function RevenueComponents() {
         title="Revenue components"
         lede="A component name is shared. Renaming it updates every revenue entry that uses it. A component with revenue cannot be removed."
         action={
-          <Button tone="primary" onClick={() => { reset(); setAdding(true); }} disabled={adding}>
+          <Button
+            tone="primary"
+            onClick={() => {
+              reset();
+              setAdding(true);
+            }}
+            disabled={adding}
+          >
             <Icon name="plus" /> New component
           </Button>
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {formError ? <Banner tone="error">{formError}</Banner> : null}
+      {formError && !sheetOpen ? <Banner tone="error">{formError}</Banner> : null}
       <div className="table-card panel compact-card">
-        {adding ? <div className="editor-band">{editor}</div> : null}
         {loading ? <p className="empty">Loading components…</p> : null}
         {!loading && components.length === 0 && !adding ? <p className="empty">No revenue components yet.</p> : null}
         {components.length > 0 ? (
@@ -97,44 +96,70 @@ export function RevenueComponents() {
               </tr>
             </thead>
             <tbody>
-              {components.map((component) =>
-                editing === component.id ? (
-                  <tr key={component.id} className="editor-row">
-                    <td colSpan={3}>{editor}</td>
-                  </tr>
-                ) : (
-                  <tr key={component.id}>
-                    <td data-label="Name">{component.name}</td>
-                    <td data-label="Used on">{component.entryCount === 0 ? "Not used" : component.entryCount === 1 ? "1 revenue entry" : `${component.entryCount} revenue entries`}</td>
-                    <td className="actions" data-label="">
-                      <div className="row-actions">
-                        <button
-                          className="icon-btn"
-                          type="button"
-                          aria-label={`Edit ${component.name}`}
-                          onClick={() => {
-                            setAdding(false);
-                            setEditing(component.id);
-                            setName(component.name);
-                            setFormError("");
-                          }}
-                        >
-                          <Icon name="pencil" />
+              {components.map((component) => (
+                <tr key={component.id} className={editing === component.id ? "editing" : undefined}>
+                  <td data-label="Name">{component.name}</td>
+                  <td data-label="Used on">
+                    {component.entryCount === 0
+                      ? "Not used"
+                      : component.entryCount === 1
+                        ? "1 revenue entry"
+                        : `${component.entryCount} revenue entries`}
+                  </td>
+                  <td className="actions" data-label="">
+                    <div className="row-actions">
+                      <button
+                        className="icon-btn"
+                        type="button"
+                        aria-label={`Edit ${component.name}`}
+                        onClick={() => {
+                          setAdding(false);
+                          setEditing(component.id);
+                          setName(component.name);
+                          setFormError("");
+                        }}
+                      >
+                        <Icon name="pencil" />
+                      </button>
+                      {component.entryCount === 0 && components.length > 1 ? (
+                        <button className="icon-btn danger" type="button" aria-label={`Remove ${component.name}`} onClick={() => void remove(component)}>
+                          <Icon name="trash" />
                         </button>
-                        {component.entryCount === 0 && components.length > 1 ? (
-                          <button className="icon-btn danger" type="button" aria-label={`Remove ${component.name}`} onClick={() => void remove(component)}>
-                            <Icon name="trash" />
-                          </button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ),
-              )}
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         ) : null}
       </div>
+
+      <BottomSheet open={sheetOpen} title={editing ? "Edit component" : "New component"} onClose={reset}>
+        {formError ? <Banner tone="error">{formError}</Banner> : null}
+        <form className="sheet-stack" onSubmit={(event) => void onSubmit(event)}>
+          <label className="exp-field">
+            <span>Name</span>
+            <input
+              required
+              minLength={2}
+              maxLength={40}
+              aria-label="Revenue component name"
+              placeholder="Component name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <div className="sheet-actions">
+            <Button type="button" onClick={reset} disabled={saving}>
+              Cancel
+            </Button>
+            <Button tone="primary" type="submit" disabled={saving}>
+              {saving ? "Saving…" : editing ? "Save changes" : "Add component"}
+            </Button>
+          </div>
+        </form>
+      </BottomSheet>
     </div>
   );
 }

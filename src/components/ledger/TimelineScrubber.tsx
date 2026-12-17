@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { formatMonth, money } from "../../format";
+import { formatMonthLong, money } from "../../format";
 import { indexAt } from "../../visuals";
 
 type MonthMark = { month: string; cents: number; page: number };
@@ -59,8 +59,8 @@ export function TimelineScrubber({
             key={row.month}
             type="button"
             className={activeMonths.has(row.month) ? "on" : undefined}
-            aria-label={`${formatMonth(row.month)}, ${money(row.cents)}`}
-            title={`${formatMonth(row.month)} · ${money(row.cents)}`}
+            aria-label={`${formatMonthLong(row.month)}, ${money(row.cents)}`}
+            title={`${formatMonthLong(row.month)} · ${money(row.cents)}`}
             onPointerEnter={() => setHover(index)}
             onPointerDown={(event) => {
               dragging.current = true;
@@ -75,9 +75,9 @@ export function TimelineScrubber({
         ))}
       </div>
       <div className="scrubber-key" aria-live="polite">
-        <span>{formatMonth(months[0].month)}</span>
-        <b>{shown ? `${formatMonth(shown.month)} · ${money(shown.cents)}` : "Drag to jump"}</b>
-        <span>{formatMonth(months[months.length - 1].month)}</span>
+        <span>{formatMonthLong(months[0].month)}</span>
+        <b>{shown ? `${formatMonthLong(shown.month)} · ${money(shown.cents)}` : "Drag to jump"}</b>
+        <span>{formatMonthLong(months[months.length - 1].month)}</span>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { formatMonth, money } from "../../format";
+import { formatMonthLong, money } from "../../format";
 import { Empty } from "../ui/Empty";
 
 export function MonthTable({
@@ -19,7 +19,7 @@ export function MonthTable({
             return (
               <li key={row.month}>
                 <div>
-                  <b>{formatMonth(row.month)}</b>
+                  <b>{formatMonthLong(row.month)}</b>
                   <span>
                     In {money(row.revenueCents)} · Out {money(row.expensesCents)}
                     {row.investedCents ? ` · Invested ${money(row.investedCents)}` : ""}

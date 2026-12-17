@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError } from "../api";
-import { Banner, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { api, errorMessage } from "../api";
+import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
 import { entryHref } from "../entryLinks";
-import { formatDate, money, paiseToInput, todayISO } from "../format";
+import { formatDateLong, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
 type Asset = {
@@ -64,7 +64,6 @@ export function Assets() {
     setNote(asset.note);
     setExpenseId(asset.expenseId ?? "");
     setFormError("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function pickExpense(id: string) {
@@ -88,7 +87,7 @@ export function Assets() {
       reset();
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not save that asset.");
+      setFormError(errorMessage(err, "Could not save that asset."));
     } finally {
       setSaving(false);
     }
@@ -100,7 +99,7 @@ export function Assets() {
       await api(`/api/assets/${asset.id}`, { method: "DELETE" });
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not remove that asset.");
+      setFormError(errorMessage(err, "Could not remove that asset."));
     }
   }
 
@@ -127,46 +126,7 @@ export function Assets() {
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {formError ? <Banner tone="error">{formError}</Banner> : null}
-      {open ? (
-        <section className="panel">
-          <h2>{editing ? "Edit asset" : "New asset"}</h2>
-          <form className="form-grid" onSubmit={(event) => void onSubmit(event)}>
-            <Field label="Bought with expense (optional)" wide>
-              <select value={expenseId} onChange={(event) => pickExpense(event.target.value)}>
-                <option value="">Not linked</option>
-                {data?.expenseOptions.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {formatDate(row.spentOn)} · {row.categoryName} · {money(row.amountCents)}
-                    {row.note ? ` · ${row.note.slice(0, 40)}` : ""}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Name">
-              <input required minLength={2} maxLength={80} placeholder="DC fast charger" value={name} onChange={(event) => setName(event.target.value)} />
-            </Field>
-            <Field label="Purchase date">
-              <IndianDateInput required label="Purchase date" value={purchasedOn} onChange={setPurchasedOn} />
-            </Field>
-            <Field label="Cost (INR)">
-              <RupeeInput required className="" aria-label="Cost in rupees" value={cost} onChange={setCost} />
-            </Field>
-            <Field label="Useful life (months)">
-              <input inputMode="numeric" placeholder="Optional, like 60" value={lifeMonths} onChange={(event) => setLifeMonths(event.target.value)} />
-            </Field>
-            <Field label="Note" wide>
-              <input maxLength={400} placeholder="Optional" value={note} onChange={(event) => setNote(event.target.value)} />
-            </Field>
-            <div className="form-actions">
-              <Button tone="primary" type="submit" disabled={saving}>
-                {saving ? "Saving…" : "Save asset"}
-              </Button>
-              <Button onClick={reset}>Cancel</Button>
-            </div>
-          </form>
-        </section>
-      ) : null}
+      {formError && !open ? <Banner tone="error">{formError}</Banner> : null}
       {loading && !data ? <p className="empty">Loading assets…</p> : null}
       {data && data.assets.length === 0 && !open ? <p className="empty">No assets yet.</p> : null}
       {data && data.assets.length > 0 ? (
@@ -196,7 +156,7 @@ export function Assets() {
                     ) : null}
                     {asset.note ? <span className="note">{asset.note}</span> : null}
                   </td>
-                  <td data-label="Bought">{formatDate(asset.purchasedOn)}</td>
+                  <td data-label="Bought">{formatDateLong(asset.purchasedOn)}</td>
                   <td data-label="Life">{asset.lifeMonths ? `${asset.lifeMonths} months · ${money(asset.monthlyCents)}/month` : "Kept at cost"}</td>
                   <td className="amount" data-label="Cost">
                     {money(asset.costCents)}
@@ -223,6 +183,46 @@ export function Assets() {
           </table>
         </div>
       ) : null}
+
+      <BottomSheet open={open} title={editing ? "Edit asset" : "New asset"} onClose={reset}>
+        {formError ? <Banner tone="error">{formError}</Banner> : null}
+        <form className="form-grid sheet-stack" onSubmit={(event) => void onSubmit(event)}>
+          <Field label="Bought with expense (optional)" wide>
+            <select value={expenseId} onChange={(event) => pickExpense(event.target.value)}>
+              <option value="">Not linked</option>
+              {data?.expenseOptions.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {formatDateLong(row.spentOn)} · {row.categoryName} · {money(row.amountCents)}
+                  {row.note ? ` · ${row.note.slice(0, 40)}` : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Name">
+            <input required minLength={2} maxLength={80} placeholder="DC fast charger" value={name} onChange={(event) => setName(event.target.value)} />
+          </Field>
+          <Field label="Purchase date">
+            <IndianDateInput required label="Purchase date" value={purchasedOn} onChange={setPurchasedOn} />
+          </Field>
+          <Field label="Cost (INR)">
+            <RupeeInput required className="" aria-label="Cost in rupees" value={cost} onChange={setCost} />
+          </Field>
+          <Field label="Useful life (months)">
+            <input inputMode="numeric" placeholder="Optional, like 60" value={lifeMonths} onChange={(event) => setLifeMonths(event.target.value)} />
+          </Field>
+          <Field label="Note" wide>
+            <input maxLength={400} placeholder="Optional" value={note} onChange={(event) => setNote(event.target.value)} />
+          </Field>
+          <div className="sheet-actions">
+            <Button type="button" onClick={reset} disabled={saving}>
+              Cancel
+            </Button>
+            <Button tone="primary" type="submit" disabled={saving}>
+              {saving ? "Saving…" : editing ? "Save changes" : "Add asset"}
+            </Button>
+          </div>
+        </form>
+      </BottomSheet>
     </div>
   );
 }

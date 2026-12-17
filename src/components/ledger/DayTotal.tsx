@@ -1,4 +1,4 @@
-import { formatDate, money } from "../../format";
+import { formatDateLong, money } from "../../format";
 
 export function groupByDay<T extends { amountCents: number }>(entries: T[], dateOf: (entry: T) => string) {
   const order: string[] = [];
@@ -23,7 +23,7 @@ export function DayTotal({ day, count, totalCents, span }: { day: string; count:
     <tr className="day-total">
       <td colSpan={span} data-label="Day">
         <span className="day-label">
-          {formatDate(day)} <span>{label}</span>
+          {formatDateLong(day)} <span>{label}</span>
         </span>
       </td>
       <td className="amount" data-label="Day total">

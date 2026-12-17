@@ -7,9 +7,34 @@ const inr = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 2,
 });
 
+const inrWhole = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
 /** Stored amounts are paise. One rupee is 100 paise. */
 export function money(paise: number): string {
   return inr.format(paise / 100);
+}
+
+/** Calendar cells: whole rupees, no paise. */
+export function moneyWhole(paise: number): string {
+  return inrWhole.format(Math.round(paise / 100));
+}
+
+function shortRupees(rupees: number): string {
+  if (rupees < 1000) return String(rupees);
+  if (rupees < 100_000) return `${Math.round(rupees / 1000)}K`;
+  if (rupees < 10_000_000) return `${Math.round(rupees / 100_000)}L`;
+  return `${Math.round(rupees / 10_000_000)}Cr`;
+}
+
+/** Compact calendar amounts on phone: ₹12K · ₹1L · ₹3Cr (whole units only). */
+export function moneyShort(paise: number): string {
+  const sign = paise < 0 ? "−" : "";
+  return `${sign}₹${shortRupees(Math.abs(Math.round(paise / 100)))}`;
 }
 
 export function paiseToInput(paise: number): string {
@@ -186,11 +211,96 @@ export function yearStartISO(): string {
   return `${year}-01-01`;
 }
 
-/** Calendar days are shown as dd/mm/yyyy. Storage stays yyyy-mm-dd. */
+/** Compact calendar days as dd/mm/yyyy (inputs). Storage stays yyyy-mm-dd. */
 export function formatDate(iso: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return iso;
   return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LONG_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function dayOrdinal(day: number): string {
+  const teen = day % 100;
+  if (teen >= 11 && teen <= 13) return `${day}th`;
+  switch (day % 10) {
+    case 1:
+      return `${day}st`;
+    case 2:
+      return `${day}nd`;
+    case 3:
+      return `${day}rd`;
+    default:
+      return `${day}th`;
+  }
+}
+
+/** Compact display dates: 14 Dec 2026. */
+export function formatDateShort(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  return `${day} ${SHORT_MONTHS[month - 1]} ${match[1]}`;
+}
+
+/** Display dates: December 14th 2026, Monday. */
+export function formatDateLong(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return iso;
+  return `${LONG_MONTHS[month - 1]} ${dayOrdinal(day)} ${year}, ${WEEKDAYS[date.getUTCDay()]}`;
+}
+
+/** Display months: December 2026. */
+export function formatMonthLong(isoMonth: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(isoMonth);
+  if (!match) return isoMonth;
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return isoMonth;
+  return `${LONG_MONTHS[month - 1]} ${match[1]}`;
+}
+
+/** Compact range for report period captions, e.g. 6–13 Dec or 28 Nov – 4 Dec 2025. */
+export function formatPeriodRange(from?: string, to?: string): string {
+  if (!from && !to) return "All time";
+  if (from && !to) return `From ${formatDate(from)}`;
+  if (!from && to) return `Until ${formatDate(to)}`;
+  if (from === to) return formatDate(from!);
+
+  const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(from!);
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(to!);
+  if (!a || !b) return `${formatDate(from!)} – ${formatDate(to!)}`;
+
+  const dayA = String(Number(a[3]));
+  const dayB = String(Number(b[3]));
+  const monthA = SHORT_MONTHS[Number(a[2]) - 1];
+  const monthB = SHORT_MONTHS[Number(b[2]) - 1];
+  const yearA = a[1];
+  const yearB = b[1];
+
+  if (yearA === yearB && a[2] === b[2]) return `${dayA}–${dayB} ${monthA}`;
+  if (yearA === yearB) return `${dayA} ${monthA} – ${dayB} ${monthB}`;
+  return `${dayA} ${monthA} ${yearA} – ${dayB} ${monthB} ${yearB}`;
 }
 
 export function parseIndianDate(value: string): string | null {
@@ -213,15 +323,18 @@ export function formatDateTime(iso: string): string {
   if (Number.isNaN(date.getTime())) return iso;
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: IST,
-    day: "2-digit",
-    month: "2-digit",
+    day: "numeric",
+    month: "long",
     year: "numeric",
+    weekday: "long",
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
   }).formatToParts(date);
   const read = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
-  return `${read("day")}/${read("month")}/${read("year")}, ${read("hour")}:${read("minute")} ${read("dayPeriod").toLowerCase()}`;
+  const day = Number(read("day"));
+  if (!day) return iso;
+  return `${read("month")} ${dayOrdinal(day)} ${read("year")}, ${read("weekday")}, ${read("hour")}:${read("minute")} ${read("dayPeriod").toLowerCase()}`;
 }
 
 export function formatMonth(isoMonth: string): string {
@@ -245,4 +358,49 @@ export function matchesLedgerSearch(query: string, text: string, amountCents: nu
   const digits = trimmed.replace(/\D/g, "");
   if (!digits) return false;
   return (amountCents / 100).toFixed(2).replace(/\D/g, "").includes(digits);
+}
+
+type ExpenseSearchFields = {
+  note: string;
+  categoryName: string;
+  paymentMethodName: string;
+  enteredByName: string;
+  spentOn: string;
+  amountCents: number;
+  receiptName?: string | null;
+  needsReview?: boolean;
+  locked?: boolean;
+  id?: string;
+};
+
+/** Match a free-text query against expense fields (note, type, pay, person, date, amount, receipt, flags). */
+export function matchesExpenseSearch(query: string, entry: ExpenseSearchFields): boolean {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return true;
+  const amountText = `${(entry.amountCents / 100).toFixed(2)} ${Math.round(entry.amountCents / 100)}`;
+  const dateDigits = entry.spentOn.replace(/\D/g, "");
+  const displayDate = formatDate(entry.spentOn);
+  const longDate = formatDateLong(entry.spentOn);
+  const haystack = [
+    entry.note,
+    entry.categoryName,
+    entry.paymentMethodName,
+    entry.enteredByName,
+    entry.spentOn,
+    displayDate,
+    longDate,
+    amountText,
+    entry.receiptName ?? "",
+    entry.needsReview ? "review needs review" : "",
+    entry.locked ? "locked" : "",
+    entry.id ?? "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  if (haystack.includes(trimmed)) return true;
+  const digits = trimmed.replace(/\D/g, "");
+  if (!digits) return false;
+  if (amountText.replace(/\D/g, "").includes(digits)) return true;
+  if (dateDigits.includes(digits)) return true;
+  return false;
 }

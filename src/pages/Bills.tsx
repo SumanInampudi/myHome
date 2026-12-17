@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError } from "../api";
+import { api, errorMessage } from "../api";
 import { confirmClosedMonth } from "../closedMonth";
-import { EditActions } from "../components/ledger/RowActions";
-import { Banner, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { CategoryLabel } from "../components/NamedLabel";
+import { categoryIcon } from "../categoryIcon";
 import { entryHref } from "../entryLinks";
-import { addMonths, formatDate, formatMonth, money, paiseToInput, todayISO } from "../format";
+import { addMonths, formatDateLong, formatMonthLong, money, paiseToInput, todayISO } from "../format";
 import type { Bill, BillStatus } from "../types";
 import { useLoad } from "../useLoad";
 
@@ -55,6 +56,7 @@ export function Bills() {
   }
 
   function beginEdit(bill: Bill) {
+    setPaying(null);
     setAdding(false);
     setEditing(bill.id);
     setName(bill.name);
@@ -78,7 +80,7 @@ export function Bills() {
       reset();
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not save that bill.");
+      setFormError(errorMessage(err, "Could not save that bill."));
     } finally {
       setSaving(false);
     }
@@ -93,7 +95,7 @@ export function Bills() {
       });
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not update that bill.");
+      setFormError(errorMessage(err, "Could not update that bill."));
     }
   }
 
@@ -104,16 +106,26 @@ export function Bills() {
       await api(`/api/bills/${bill.id}`, { method: "DELETE" });
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not remove that bill.");
+      setFormError(errorMessage(err, "Could not remove that bill."));
     }
   }
 
   function beginPay(bill: Bill) {
+    setAdding(false);
+    setEditing(null);
     setPaying(bill.id);
     setPaidOn(month === todayISO().slice(0, 7) ? todayISO() : bill.dueOn);
     setPaidAmount(paiseToInput(bill.amountCents));
     setFormError("");
   }
+
+  function closePay() {
+    setPaying(null);
+    setFormError("");
+  }
+
+  const payingBill = bills.find((bill) => bill.id === paying) ?? null;
+  const billSheetOpen = adding || Boolean(editing);
 
   async function pay(event: FormEvent, bill: Bill) {
     event.preventDefault();
@@ -126,29 +138,54 @@ export function Bills() {
       setNotice(`${bill.name} marked paid. An expense was added under ${bill.categoryName}.`);
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not mark that bill paid.");
+      setFormError(errorMessage(err, "Could not mark that bill paid."));
     } finally {
       setSaving(false);
     }
   }
 
   const editor = (
-    <form className="inline-form" onSubmit={(event) => void saveBill(event)}>
-      <input className="grow" required minLength={2} maxLength={60} aria-label="Bill name" placeholder="Bill name, like Shop rent" value={name} onChange={(event) => setName(event.target.value)} />
-      <select required aria-label="Expense type" value={categoryId || data?.categories[0]?.id || ""} onChange={(event) => setCategoryId(event.target.value)}>
-        {data?.categories.map((category) => (
-          <option key={category.id} value={category.id}>
-            {category.name}
-          </option>
-        ))}
-      </select>
-      <RupeeInput required aria-label="Expected amount" value={amount} onChange={setAmount} />
-      <label className="due-day">
-        Due day
+    <form className="sheet-stack" onSubmit={(event) => void saveBill(event)}>
+      <label className="exp-field">
+        <span>Bill name</span>
+        <input required minLength={2} maxLength={60} aria-label="Bill name" placeholder="Shop rent" value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <label className="exp-field">
+        <span>Expense type</span>
+        <div className="lookup-select">
+          {(() => {
+            const selected = data?.categories.find((category) => category.id === (categoryId || data?.categories[0]?.id));
+            return selected ? <Icon name={categoryIcon(selected.name)} /> : null;
+          })()}
+          <select required aria-label="Expense type" value={categoryId || data?.categories[0]?.id || ""} onChange={(event) => setCategoryId(event.target.value)}>
+            {data?.categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </label>
+      <label className="exp-field">
+        <span>Expected amount</span>
+        <RupeeInput required aria-label="Expected amount" value={amount} onChange={setAmount} />
+      </label>
+      <label className="exp-field due-day">
+        <span>Due day</span>
         <input type="number" min={1} max={31} required aria-label="Due day of month" value={dueDay} onChange={(event) => setDueDay(event.target.value)} />
       </label>
-      <input aria-label="Vendor" placeholder="Vendor (optional)" maxLength={80} value={vendor} onChange={(event) => setVendor(event.target.value)} />
-      <EditActions saving={saving} onCancel={reset} />
+      <label className="exp-field">
+        <span>Vendor</span>
+        <input aria-label="Vendor" placeholder="Optional" maxLength={80} value={vendor} onChange={(event) => setVendor(event.target.value)} />
+      </label>
+      <div className="sheet-actions">
+        <Button type="button" onClick={reset} disabled={saving}>
+          Cancel
+        </Button>
+        <Button tone="primary" type="submit" disabled={saving}>
+          {saving ? "Saving…" : editing ? "Save changes" : "Add bill"}
+        </Button>
+      </div>
     </form>
   );
 
@@ -156,13 +193,13 @@ export function Bills() {
     <div className="page">
       <PageHeader
         title="Bills"
-        lede={data ? `${formatMonth(data.month)} · ${money(dueTotal)} still to pay · ${money(paidTotal)} paid` : "Recurring bills and when they are due."}
+        lede={data ? `${formatMonthLong(data.month)} · ${money(dueTotal)} still to pay · ${money(paidTotal)} paid` : "Recurring bills and when they are due."}
         action={
           <div className="form-actions month-pick">
             <Button size="small" aria-label="Previous month" onClick={() => setMonth((value) => addMonths(value, -1))}>
               ‹
             </Button>
-            <b>{formatMonth(month)}</b>
+            <b>{formatMonthLong(month)}</b>
             <Button size="small" aria-label="Next month" onClick={() => setMonth((value) => addMonths(value, 1))}>
               ›
             </Button>
@@ -180,10 +217,9 @@ export function Bills() {
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {formError ? <Banner tone="error">{formError}</Banner> : null}
+      {formError && !billSheetOpen && !paying ? <Banner tone="error">{formError}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
       <div className="table-card panel compact-card">
-        {adding ? <div className="editor-band">{editor}</div> : null}
         {loading && !data ? <p className="empty">Loading bills…</p> : null}
         {data && bills.length === 0 && !adding ? <p className="empty">No bills yet. Add rent, power, internet, or anything that repeats each month.</p> : null}
         {bills.length > 0 ? (
@@ -198,27 +234,22 @@ export function Bills() {
               </tr>
             </thead>
             <tbody>
-              {bills.map((bill) =>
-                editing === bill.id ? (
-                  <tr key={bill.id} className="editor-row">
-                    <td colSpan={5}>{editor}</td>
-                  </tr>
-                ) : (
-                  <tr key={bill.id} className={`bill-${bill.status}`}>
+              {bills.map((bill) => (
+                  <tr key={bill.id} className={`bill-${bill.status}${editing === bill.id ? " editing" : ""}`}>
                     <td data-label="Bill">
                       {bill.name}
                       <span className="note">
-                        {bill.categoryName}
+                        <CategoryLabel name={bill.categoryName} />
                         {bill.vendor ? ` · ${bill.vendor}` : ""}
                       </span>
                     </td>
-                    <td data-label="Due">{formatDate(bill.dueOn)}</td>
+                    <td data-label="Due">{formatDateLong(bill.dueOn)}</td>
                     <td data-label="Status">
                       <span className={`status-chip ${bill.status}`}>{statusText[bill.status]}</span>
                       {bill.payment ? (
                         <span className="note">
                           <Link className="text-link" to={entryHref("expense", bill.payment.expenseId)}>
-                            {formatDate(bill.payment.paidOn)} · {bill.payment.paidByName}
+                            {formatDateLong(bill.payment.paidOn)} · {bill.payment.paidByName}
                           </Link>
                         </span>
                       ) : null}
@@ -227,13 +258,6 @@ export function Bills() {
                       {money(bill.payment?.amountCents ?? bill.amountCents)}
                     </td>
                     <td className="actions" data-label="">
-                      {paying === bill.id ? (
-                        <form className="inline-form pay-form" onSubmit={(event) => void pay(event, bill)}>
-                          <IndianDateInput required label="Paid on" value={paidOn} onChange={setPaidOn} />
-                          <RupeeInput required aria-label="Amount paid" value={paidAmount} onChange={setPaidAmount} />
-                          <EditActions saving={saving} onCancel={() => setPaying(null)} />
-                        </form>
-                      ) : (
                         <div className="row-actions">
                           {!bill.payment && bill.active ? (
                             <Button size="small" tone="primary" onClick={() => beginPay(bill)}>
@@ -250,15 +274,46 @@ export function Bills() {
                             <Icon name="trash" />
                           </button>
                         </div>
-                      )}
                     </td>
                   </tr>
-                ),
-              )}
+              ))}
             </tbody>
           </table>
         ) : null}
       </div>
+
+      <BottomSheet open={billSheetOpen} title={editing ? "Edit bill" : "New bill"} onClose={reset}>
+        {formError ? <Banner tone="error">{formError}</Banner> : null}
+        {editor}
+      </BottomSheet>
+
+      <BottomSheet
+        open={Boolean(payingBill)}
+        title={payingBill ? `Mark paid · ${payingBill.name}` : "Mark paid"}
+        onClose={closePay}
+      >
+        {formError ? <Banner tone="error">{formError}</Banner> : null}
+        {payingBill ? (
+          <form className="sheet-stack" onSubmit={(event) => void pay(event, payingBill)}>
+            <label className="exp-field">
+              <span>Paid on</span>
+              <IndianDateInput required label="Paid on" value={paidOn} onChange={setPaidOn} />
+            </label>
+            <label className="exp-field">
+              <span>Amount paid</span>
+              <RupeeInput required aria-label="Amount paid" value={paidAmount} onChange={setPaidAmount} />
+            </label>
+            <div className="sheet-actions">
+              <Button type="button" onClick={closePay} disabled={saving}>
+                Cancel
+              </Button>
+              <Button tone="primary" type="submit" disabled={saving}>
+                {saving ? "Saving…" : "Mark paid"}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </BottomSheet>
     </div>
   );
 }

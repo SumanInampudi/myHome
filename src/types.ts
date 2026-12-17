@@ -12,8 +12,6 @@ export type NamedOption = {
   monthCents?: number;
 };
 
-export type TaxTag = "cash" | "upi" | "bank";
-
 export type Partner = {
   id: string;
   name: string;
@@ -39,7 +37,8 @@ export type Expense = {
   receiptName: string | null;
   receiptType: string | null;
   receiptSize: number | null;
-  taxTag: TaxTag | null;
+  paymentMethodId: string | null;
+  paymentMethodName: string;
   locked: boolean;
   log: LedgerLog[];
 };

@@ -82,7 +82,9 @@ export function PullRefresh({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.style.setProperty("--ptr", `${pull}px`);
-    return () => document.documentElement.style.removeProperty("--ptr");
+    return () => {
+      document.documentElement.style.removeProperty("--ptr");
+    };
   }, [pull]);
 
   const on = pull > 8 || busy;

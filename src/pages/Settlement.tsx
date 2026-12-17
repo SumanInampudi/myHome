@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { api, ApiError } from "../api";
+import { api, errorMessage } from "../api";
 import { flyMoney, flyPays } from "../components/ledger/moneyFlight";
-import { Banner, Boot, Button, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
-import { formatDate, money, paiseToInput, todayISO } from "../format";
+import { Banner, Boot, BottomSheet, Button, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { formatDateLong, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
 const STATION = "";
@@ -121,7 +121,7 @@ export function Settlement() {
       await reload();
       if (launch) flyMoney(launch, saved.settlements[0]?.amountCents ?? 0, ["[data-settle-station]"]);
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not record that settlement.");
+      setFormError(errorMessage(err, "Could not record that settlement."));
     } finally {
       setSaving(false);
     }
@@ -150,7 +150,7 @@ export function Settlement() {
           <Button onClick={() => void reload()}>Try again</Button>
         </>
       ) : null}
-      {formError ? <Banner tone="error">{formError}</Banner> : null}
+      {formError && !open ? <Banner tone="error">{formError}</Banner> : null}
 
       {data ? (
         <>
@@ -234,64 +234,31 @@ export function Settlement() {
             </div>
           </section>
 
-          {open ? (
-            <form className="expense-editor settle-editor" onSubmit={(event) => void onSubmit(event)}>
-              <div className="expense-editor-main">
-                <label className="exp-field exp-date">
-                  <span>Date</span>
-                  <IndianDateInput required label="Date" value={settledOn} onChange={setSettledOn} />
-                </label>
-                <label className="exp-field exp-amount">
-                  <span>Amount</span>
-                  <RupeeInput ref={amountRef} required value={amount} onChange={setAmount} />
-                </label>
-                <label className="exp-field exp-pay">
-                  <span>From</span>
-                  <select required aria-label="Who paid" value={fromName} onChange={(event) => setFromName(event.target.value)}>
-                    <option value={STATION}>Station</option>
-                    {parties.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="exp-field exp-category">
-                  <span>To</span>
-                  <select required aria-label="Who received" value={toName} onChange={(event) => setToName(event.target.value)}>
-                    <option value="" disabled>
-                      Choose
-                    </option>
-                    {parties.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="exp-field exp-note">
-                  <span>Note</span>
-                  <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
-                </label>
-                <div className="expense-editor-foot">
-                  <Button tone="primary" type="submit" disabled={saving}>
-                    {saving ? "Saving…" : "Save"}
-                  </Button>
-                  <Button onClick={resetForm}>Cancel</Button>
-                </div>
-              </div>
-            </form>
+          {!suggestion && !stationDue && !open ? (
+            <div className="settle-empty">
+              <p>Nothing due right now. Partners are even on the books.</p>
+              <Button size="small" tone="primary" onClick={beginSuggested}>
+                Record a payout anyway
+              </Button>
+            </div>
           ) : null}
 
           <section className="settle-log">
             <h2>Payouts</h2>
             {data.settlements.length === 0 ? (
-              <p className="empty">No payouts recorded yet.</p>
+              <div className="settle-empty settle-empty-log">
+                <p>No payouts recorded yet.</p>
+                {!open ? (
+                  <Button size="small" onClick={beginSuggested}>
+                    Record first payout
+                  </Button>
+                ) : null}
+              </div>
             ) : (
               <ul>
                 {data.settlements.map((row) => (
                   <li key={row.id}>
-                    <time>{formatDate(row.settledOn)}</time>
+                    <time>{formatDateLong(row.settledOn)}</time>
                     <span>
                       {row.fromName || "Station"} → {row.toName}
                       {row.note ? <i>{row.note}</i> : null}
@@ -304,6 +271,56 @@ export function Settlement() {
           </section>
         </>
       ) : null}
+
+      <BottomSheet open={open} title="Record payout" onClose={resetForm}>
+        {formError ? <Banner tone="error">{formError}</Banner> : null}
+        <form className="expense-editor settle-editor sheet-stack" onSubmit={(event) => void onSubmit(event)}>
+          <label className="exp-field">
+            <span>Date</span>
+            <IndianDateInput required label="Date" value={settledOn} onChange={setSettledOn} />
+          </label>
+          <label className="exp-field">
+            <span>Amount</span>
+            <RupeeInput ref={amountRef} required value={amount} onChange={setAmount} />
+          </label>
+          <label className="exp-field">
+            <span>From</span>
+            <select required aria-label="Who paid" value={fromName} onChange={(event) => setFromName(event.target.value)}>
+              <option value={STATION}>Station</option>
+              {parties.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="exp-field">
+            <span>To</span>
+            <select required aria-label="Who received" value={toName} onChange={(event) => setToName(event.target.value)}>
+              <option value="" disabled>
+                Choose
+              </option>
+              {parties.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="exp-field">
+            <span>Note</span>
+            <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
+          </label>
+          <div className="sheet-actions">
+            <Button type="button" onClick={resetForm} disabled={saving}>
+              Cancel
+            </Button>
+            <Button tone="primary" type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Save payout"}
+            </Button>
+          </div>
+        </form>
+      </BottomSheet>
     </div>
   );
 }

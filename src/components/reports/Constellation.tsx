@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { money } from "../../format";
 import { constellation } from "../../visuals";
+import { CategoryLabel } from "../NamedLabel";
 
 const SIZE = 360;
 
@@ -73,7 +74,9 @@ export function Constellation({
           <div className="constellation-info" aria-live="polite">
             {active ? (
               <>
-                <b>{active.name}</b>
+                <b>
+                  <CategoryLabel name={active.name} />
+                </b>
                 <strong>{money(active.totalCents)}</strong>
                 <span>
                   {active.days} {active.days === 1 ? "day" : "days"} with spend
@@ -82,7 +85,9 @@ export function Constellation({
                   <ul className="mini-list">
                     {partners.slice(0, 6).map((row) => (
                       <li key={row.name}>
-                        <span>with {row.name}</span>
+                        <span>
+                          with <CategoryLabel name={row.name} />
+                        </span>
                         <b>
                           {row.days} {row.days === 1 ? "day" : "days"}
                         </b>

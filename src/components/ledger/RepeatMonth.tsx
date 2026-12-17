@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { api, ApiError } from "../../api";
-import { addMonths, formatDate, formatMonth, money, todayISO } from "../../format";
+import { api, errorMessage } from "../../api";
+import { addMonths, formatDateLong, formatMonthLong, money, todayISO } from "../../format";
 import type { Expense } from "../../types";
 import { Banner, Button } from "../ui";
+import { CategoryLabel } from "../NamedLabel";
 
 export function RepeatMonth({ entries, onClose, onSaved }: { entries: Expense[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const current = todayISO().slice(0, 7);
@@ -39,7 +40,7 @@ export function RepeatMonth({ entries, onClose, onSaved }: { entries: Expense[];
       await api("/api/expenses/repeat", { method: "POST", body: JSON.stringify({ ids: [...picked] }) });
       await onSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not repeat those expenses.");
+      setError(errorMessage(err, "Could not repeat those expenses."));
       setSaving(false);
     }
   }
@@ -47,14 +48,14 @@ export function RepeatMonth({ entries, onClose, onSaved }: { entries: Expense[];
   return (
     <section className="panel repeat-panel">
       <div className="panel-head">
-        <h2>Repeat {formatMonth(last)}</h2>
+        <h2>Repeat {formatMonthLong(last)}</h2>
       </div>
       <p className="quiet">
-        Checked lines also appeared in {formatMonth(prior)}. Confirming copies the category, amount, and note into {formatMonth(current)} and flags each one for review.
+        Checked lines also appeared in {formatMonthLong(prior)}. Confirming copies the category, amount, and note into {formatMonthLong(current)} and flags each one for review.
       </p>
       {error ? <Banner tone="error">{error}</Banner> : null}
       {lines.length === 0 ? (
-        <p className="empty">No expenses in {formatMonth(last)}.</p>
+        <p className="empty">No expenses in {formatMonthLong(last)}.</p>
       ) : (
         <ul className="repeat-list">
           {lines.map((entry) => (
@@ -62,9 +63,11 @@ export function RepeatMonth({ entries, onClose, onSaved }: { entries: Expense[];
               <label>
                 <input type="checkbox" checked={picked.has(entry.id)} onChange={() => toggle(entry.id)} />
                 <span className="repeat-copy">
-                  <b>{entry.categoryName}</b>
+                  <b>
+                    <CategoryLabel name={entry.categoryName} />
+                  </b>
                   <span>
-                    {formatDate(entry.spentOn)}
+                    {formatDateLong(entry.spentOn)}
                     {entry.note ? ` · ${entry.note}` : ""}
                   </span>
                 </span>

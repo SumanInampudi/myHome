@@ -1,4 +1,5 @@
 import { money } from "../../format";
+import { CategoryLabel } from "../NamedLabel";
 
 export function IncomeStatement({
   revenueCents,
@@ -46,13 +47,23 @@ export function IncomeStatement({
       </div>
       <div className="report-split">
         <ShareList title="Where it came from" rows={byComponent} empty="No revenue in this period." />
-        <ShareList title="Where it went" rows={byCategory} empty="No expenses in this period." />
+        <ShareList title="Where it went" rows={byCategory} empty="No expenses in this period." categoryIcons />
       </div>
     </section>
   );
 }
 
-function ShareList({ title, rows, empty }: { title: string; rows: { name: string; totalCents: number }[]; empty: string }) {
+function ShareList({
+  title,
+  rows,
+  empty,
+  categoryIcons = false,
+}: {
+  title: string;
+  rows: { name: string; totalCents: number }[];
+  empty: string;
+  categoryIcons?: boolean;
+}) {
   const total = rows.reduce((sum, row) => sum + row.totalCents, 0);
   return (
     <div>
@@ -66,7 +77,7 @@ function ShareList({ title, rows, empty }: { title: string; rows: { name: string
             return (
               <li key={row.name}>
                 <div className="bar-label">
-                  <span>{row.name}</span>
+                  {categoryIcons ? <CategoryLabel name={row.name} /> : <span>{row.name}</span>}
                   <b>
                     {money(row.totalCents)} · {share}%
                   </b>

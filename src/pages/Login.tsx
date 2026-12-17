@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ApiError } from "../api";
+import { errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { AuthFrame, Banner, Field, useTitle } from "../components/ui";
 
@@ -26,7 +26,7 @@ export function Login() {
       const from = (location.state as { from?: string } | null)?.from;
       navigate(from && from.startsWith("/books") ? from : "/books", { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not sign in.");
+      setError(errorMessage(err, "Could not sign in."));
     } finally {
       setSaving(false);
     }

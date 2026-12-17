@@ -16,12 +16,13 @@ import paymentMethodSql from "../migrations/0014_payment_method.sql?raw";
 import investmentLockSql from "../migrations/0015_investment_lock.sql?raw";
 import ledgerLockSql from "../migrations/0016_ledger_lock.sql?raw";
 import schemaFlagsSql from "../migrations/0017_schema_flags.sql?raw";
+import paymentMethodsSql from "../migrations/0018_payment_methods.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
 import { InputError } from "./errors";
 import { assetTotals, capitalOwed, registerMoney, settleSnapshot } from "./money";
-import { mondayOf, taxLabel, taxTagOf } from "./pure";
+import { mondayOf } from "./pure";
 import { billsNeedingAction, chargingStats, registerStation } from "./station";
 import {
   attentionItems,
@@ -98,6 +99,7 @@ function ensureDb(db: D1Database): Promise<void> {
       .then(() => applyScript(db, investmentLockSql))
       .then(() => applyScript(db, ledgerLockSql))
       .then(() => applyScript(db, schemaFlagsSql))
+      .then(() => applyScript(db, paymentMethodsSql))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
         ready = undefined;
@@ -118,8 +120,13 @@ async function lockAllExpensesOnce(db: D1Database): Promise<void> {
 function publicError(error: unknown): string {
   if (!(error instanceof Error)) return "Something went wrong. Try again.";
   const message = error.message.replace(/\s+/g, " ").trim();
-  if (!message || message.length > 180) return "Something went wrong. Try again.";
-  if (/select |insert |update |delete |pragma |sqlite/i.test(message)) return "The books database could not be updated. Try again.";
+  if (!message) return "Something went wrong. Try again.";
+  // Keep SQL internals private, but still say what failed.
+  if (/select |insert |update |delete |pragma |sqlite|d1_/i.test(message)) {
+    const hint = message.length > 120 ? `${message.slice(0, 117)}…` : message;
+    return `Database error: ${hint}`;
+  }
+  if (message.length > 280) return `${message.slice(0, 277)}…`;
   return message;
 }
 
@@ -304,8 +311,10 @@ app.get("/api/reports", async (c) => {
     buildReport(c.env.DB, from, to),
     assetTotals(c.env.DB, to ?? istToday()),
     c.env.DB.prepare(
-      `SELECT substr(spent_on, 1, 4) AS year, COALESCE(tax_tag, '') AS tag, SUM(amount_cents) AS total_cents, COUNT(*) AS n
-       FROM expenses GROUP BY year, tag ORDER BY year DESC, tag`,
+      `SELECT substr(e.spent_on, 1, 4) AS year, COALESCE(p.name, '') AS tag, SUM(e.amount_cents) AS total_cents, COUNT(*) AS n
+       FROM expenses e
+       LEFT JOIN payment_methods p ON p.id = e.payment_method_id
+       GROUP BY year, tag ORDER BY year DESC, tag`,
     ).all<{ year: string; tag: string; total_cents: number; n: number }>(),
     c.env.DB.prepare(
       `SELECT e.spent_on AS day, c.name AS name, SUM(e.amount_cents) AS total_cents, COUNT(*) AS n
@@ -323,7 +332,7 @@ app.get("/api/reports", async (c) => {
     taxByYear: taxRows.results.map((row) => ({
       year: row.year,
       tag: row.tag,
-      label: taxLabel(row.tag) || "Not set",
+      label: row.tag || "Not set",
       totalCents: numberOf(row.total_cents),
       count: numberOf(row.n),
     })),
@@ -355,13 +364,19 @@ app.get("/api/partners", async (c) => {
 });
 
 app.get("/api/expenses", async (c) => {
-  const [entries, categories, logs, closedMonths] = await Promise.all([
+  const [entries, categories, paymentMethods, logs, closedMonths] = await Promise.all([
     c.env.DB.prepare(`${EXPENSE_SELECT} ORDER BY e.spent_on DESC, e.created_at DESC`).all<ExpenseRow>(),
     listCategories(c.env.DB),
+    listPaymentMethods(c.env.DB),
     logsByEntity(c.env.DB, "expense"),
     closedMonthList(c.env.DB),
   ]);
-  return c.json({ entries: entries.results.map((row) => expenseJson(row, logs.get(row.id) ?? [])), categories, closedMonths });
+  return c.json({
+    entries: entries.results.map((row) => expenseJson(row, logs.get(row.id) ?? [])),
+    categories,
+    paymentMethods,
+    closedMonths,
+  });
 });
 
 app.get("/api/expense-categories", async (c) => {
@@ -411,6 +426,53 @@ app.delete("/api/expense-categories/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+app.get("/api/payment-methods", async (c) => {
+  return c.json({ paymentMethods: await listPaymentMethods(c.env.DB) });
+});
+
+app.post("/api/payment-methods", async (c) => {
+  const input = await jsonObject(c.req.raw);
+  const name = labelName(input.name, "payment method");
+  const id = crypto.randomUUID();
+  const next = await c.env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM payment_methods").first<{ n: number }>();
+  try {
+    await c.env.DB.prepare("INSERT INTO payment_methods (id, name, sort_order, created_at) VALUES (?, ?, ?, ?)")
+      .bind(id, name, Number(next?.n ?? 10), new Date().toISOString())
+      .run();
+  } catch (error) {
+    if (isUnique(error)) throw new InputError("That payment method already exists.", 409);
+    throw error;
+  }
+  return c.json({ id, name, entryCount: 0 });
+});
+
+app.patch("/api/payment-methods/:id", async (c) => {
+  const id = c.req.param("id");
+  const existing = await c.env.DB.prepare("SELECT id FROM payment_methods WHERE id = ?").bind(id).first();
+  if (!existing) throw new InputError("That payment method is no longer here.", 404);
+  const input = await jsonObject(c.req.raw);
+  const name = labelName(input.name, "payment method");
+  try {
+    await c.env.DB.prepare("UPDATE payment_methods SET name = ? WHERE id = ?").bind(name, id).run();
+  } catch (error) {
+    if (isUnique(error)) throw new InputError("That payment method already exists.", 409);
+    throw error;
+  }
+  const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM expenses WHERE payment_method_id = ?").bind(id).first<{ n: number }>();
+  return c.json({ id, name, entryCount: Number(used?.n ?? 0) });
+});
+
+app.delete("/api/payment-methods/:id", async (c) => {
+  const id = c.req.param("id");
+  const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM expenses WHERE payment_method_id = ?").bind(id).first<{ n: number }>();
+  if (Number(used?.n ?? 0) > 0) throw new InputError("That method is used on an expense.");
+  const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM payment_methods").first<{ n: number }>();
+  if (Number(count?.n ?? 0) <= 1) throw new InputError("Keep at least one payment method.");
+  const result = await c.env.DB.prepare("DELETE FROM payment_methods WHERE id = ?").bind(id).run();
+  if (!result.meta.changes) throw new InputError("That payment method is no longer here.", 404);
+  return c.json({ ok: true });
+});
+
 app.post("/api/expenses/repeat", async (c) => {
   const input = await jsonObject(c.req.raw);
   const user = c.get("user");
@@ -423,9 +485,9 @@ app.post("/api/expenses", async (c) => {
   const input = await readExpense(c.env.DB, await jsonObject(c.req.raw));
   const id = crypto.randomUUID();
   await c.env.DB.prepare(
-    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, tax_tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString(), input.taxTag)
+    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString(), input.paymentMethodId)
     .run();
   const saved = await mustExpense(c.env.DB, id);
   await recordActivity(c.env.DB, {
@@ -437,7 +499,7 @@ app.post("/api/expenses", async (c) => {
       { label: "Amount", value: rupees(numberOf(saved.amount_cents)) },
       { label: "Date", value: calendarDay(saved.spent_on) },
       { label: "Type", value: saved.category_name },
-      { label: "Payment", value: taxLabel(saved.tax_tag) || "—" },
+      { label: "Payment", value: saved.payment_method_name || "—" },
       { label: "Note", value: clip(saved.note) },
     ]),
   });
@@ -449,8 +511,8 @@ app.patch("/api/expenses/:id", async (c) => {
   const before = await mustExpense(c.env.DB, id);
   assertExpenseUnlocked(before);
   const input = await readExpense(c.env.DB, await jsonObject(c.req.raw));
-  await c.env.DB.prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ?, vendor = NULL, tax_tag = ? WHERE id = ?")
-    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, input.taxTag, id)
+  await c.env.DB.prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ?, vendor = NULL, payment_method_id = ? WHERE id = ?")
+    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, input.paymentMethodId, id)
     .run();
   const saved = await mustExpense(c.env.DB, id);
   const detail = await withClosedMonth(
@@ -459,7 +521,7 @@ app.patch("/api/expenses/:id", async (c) => {
       { label: "Amount", before: rupees(numberOf(before.amount_cents)), after: rupees(numberOf(saved.amount_cents)) },
       { label: "Date", before: calendarDay(before.spent_on), after: calendarDay(saved.spent_on) },
       { label: "Type", before: before.category_name, after: saved.category_name },
-      { label: "Payment", before: taxLabel(before.tax_tag) || "—", after: taxLabel(saved.tax_tag) || "—" },
+      { label: "Payment", before: before.payment_method_name || "—", after: saved.payment_method_name || "—" },
       { label: "Note", before: clip(before.note), after: clip(saved.note) },
     ]),
     [before.spent_on, saved.spent_on],
@@ -775,9 +837,11 @@ app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 export default app;
 
 const EXPENSE_SELECT = `SELECT e.id, e.amount_cents, e.spent_on, e.note, e.category_id, c.name AS category_name,
-  u.name AS entered_by_name, e.created_at, e.receipt_name, e.receipt_type, e.receipt_size, e.needs_review, e.vendor, e.tax_tag, e.locked
+  e.payment_method_id, pm.name AS payment_method_name,
+  u.name AS entered_by_name, e.created_at, e.receipt_name, e.receipt_type, e.receipt_size, e.needs_review, e.vendor, e.locked
   FROM expenses e
   JOIN expense_categories c ON c.id = e.category_id
+  LEFT JOIN payment_methods pm ON pm.id = e.payment_method_id
   JOIN users u ON u.id = e.entered_by`;
 
 const INVESTMENT_SELECT = `SELECT i.id, i.amount_cents, i.invested_on, i.note, i.investor_name, i.investor_user_id,
@@ -805,7 +869,8 @@ type ExpenseRow = {
   receipt_size: number | null;
   needs_review: number;
   vendor: string | null;
-  tax_tag: string | null;
+  payment_method_id: string | null;
+  payment_method_name: string | null;
   locked: number;
 };
 
@@ -956,7 +1021,8 @@ function expenseJson(row: ExpenseRow, log: ActivityEntry[] = []) {
     receiptType: row.receipt_type,
     receiptSize: row.receipt_size == null ? null : numberOf(row.receipt_size),
     needsReview: Number(row.needs_review) === 1,
-    taxTag: taxTagOf(row.tax_tag),
+    paymentMethodId: row.payment_method_id ?? null,
+    paymentMethodName: row.payment_method_name ?? "",
     locked: Number(row.locked) === 1,
     log,
   };
@@ -1128,6 +1194,19 @@ function revenueJson(row: RevenueRow, log: ActivityEntry[] = []) {
   };
 }
 
+async function listPaymentMethods(db: D1Database): Promise<{ id: string; name: string; entryCount: number }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT p.id, p.name, COUNT(e.id) AS entry_count
+       FROM payment_methods p
+       LEFT JOIN expenses e ON e.payment_method_id = p.id
+       GROUP BY p.id
+       ORDER BY p.sort_order, p.name`,
+    )
+    .all<NamedRow>();
+  return results.map((row) => ({ id: row.id, name: row.name, entryCount: numberOf(row.entry_count) }));
+}
+
 async function listCategories(
   db: D1Database,
 ): Promise<{ id: string; name: string; entryCount: number; budgetCents: number | null; monthCents: number }[]> {
@@ -1170,14 +1249,15 @@ async function readExpense(db: D1Database, input: Record<string, unknown>) {
   const categoryId = requiredId(input.categoryId, "Choose a type of expense.");
   const category = await db.prepare("SELECT id FROM expense_categories WHERE id = ?").bind(categoryId).first();
   if (!category) throw new InputError("Choose a type of expense.");
-  const taxTag = taxTagOf(input.taxTag);
-  if (input.taxTag != null && input.taxTag !== "" && !taxTag) throw new InputError("Choose Cash, UPI, or Bank Transfer.");
+  const paymentMethodId = requiredId(input.paymentMethodId, "Choose a payment method.");
+  const method = await db.prepare("SELECT id FROM payment_methods WHERE id = ?").bind(paymentMethodId).first();
+  if (!method) throw new InputError("Choose a payment method.");
   return {
     categoryId,
     amountCents: moneyCents(input.amount),
     spentOn: day(input.spentOn, "date"),
     note: noteOf(input.note),
-    taxTag,
+    paymentMethodId,
   };
 }
 

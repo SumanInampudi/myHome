@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, ApiError, upload } from "../api";
+import { useNavigate } from "react-router-dom";
+import { api, upload, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
-import { EditActions, RowActions } from "../components/ledger/RowActions";
+import { EntryMenu } from "../components/ledger/EntryMenu";
+import { RowActions } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
 import { HistoryTip } from "../components/ledger/HistoryTip";
 import { ReceiptLink } from "../components/ledger/ReceiptLink";
-import { Banner, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
-import { formatDate, money, paiseToInput, todayISO } from "../format";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { formatDateLong, formatDateShort, money, paiseToInput, todayISO } from "../format";
 import type { Investment, Partner } from "../types";
 import { useFocusEntry } from "../useFocusEntry";
 import { useLoad } from "../useLoad";
@@ -21,6 +23,18 @@ type InvestorColumn = {
   cents: number;
   entries: Investment[];
 };
+
+const ALLOWED_INVESTORS = ["bunnu", "suman"];
+
+function isAllowedInvestor(name: string): boolean {
+  return ALLOWED_INVESTORS.includes(name.trim().toLowerCase());
+}
+
+function allowedPartners(partners: Partner[]): Partner[] {
+  return partners
+    .filter((partner) => isAllowedInvestor(partner.name))
+    .sort((left, right) => ALLOWED_INVESTORS.indexOf(left.name.trim().toLowerCase()) - ALLOWED_INVESTORS.indexOf(right.name.trim().toLowerCase()));
+}
 
 function buildColumns(partners: Partner[], entries: Investment[]): InvestorColumn[] {
   const byKey = new Map<string, InvestorColumn>();
@@ -49,6 +63,7 @@ function buildColumns(partners: Partner[], entries: Investment[]): InvestorColum
 }
 
 export function Investments() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { data, error, loading, reload } = useLoad(() => api<InvestmentPage>("/api/investments"));
   const [amount, setAmount] = useState("");
@@ -65,20 +80,49 @@ export function Investments() {
   const [reviewOpen, setReviewOpen] = useState<string | null>(null);
   const [lockPopId, setLockPopId] = useState<string | null>(null);
   const [clipTick, setClipTick] = useState(0);
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches);
+  const [tabKey, setTabKey] = useState("");
   useTitle("Investments · EvLeaf");
 
   useEffect(() => {
-    if (!investorKey && user) setInvestorKey(user.id);
-  }, [investorKey, user]);
+    const mq = window.matchMedia("(max-width: 720px)");
+    const apply = () => setPhone(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
 
   const entries = data?.entries ?? [];
   const partners = data?.partners ?? [];
+  const investorChoices = useMemo(() => allowedPartners(partners), [partners]);
+
+  useEffect(() => {
+    if (investorKey) return;
+    if (user && investorChoices.some((partner) => partner.id === user.id)) {
+      setInvestorKey(user.id);
+      return;
+    }
+    if (investorChoices[0]) setInvestorKey(investorChoices[0].id);
+  }, [investorKey, user, investorChoices]);
   const closedMonths = data?.closedMonths ?? [];
   const reviewCount = entries.filter((entry) => entry.needsReview).length;
   const total = entries.reduce((sum, entry) => sum + entry.amountCents, 0);
   const columns = useMemo(() => buildColumns(partners, entries), [partners, entries]);
   const editingEntry = entries.find((entry) => entry.id === editing);
-  const flashId = useFocusEntry(Boolean(data), (id) => entries.some((entry) => entry.id === id));
+  const { flashId, returnTo } = useFocusEntry(Boolean(data), (id) => entries.some((entry) => entry.id === id));
+  const sheetOpen = adding || Boolean(editing);
+  const activeColumn = columns.find((column) => column.key === tabKey) ?? columns[0] ?? null;
+
+  useEffect(() => {
+    if (columns.length === 0) return;
+    if (!tabKey || !columns.some((column) => column.key === tabKey)) setTabKey(columns[0].key);
+  }, [columns, tabKey]);
+
+  useEffect(() => {
+    if (!flashId) return;
+    const column = columns.find((item) => item.entries.some((entry) => entry.id === flashId));
+    if (column) setTabKey(column.key);
+  }, [flashId, columns]);
 
   function resetForm() {
     setEditing(null);
@@ -86,7 +130,9 @@ export function Investments() {
     setAmount("");
     setNote("");
     setInvestorName("");
-    setInvestorKey(user?.id ?? "");
+    setInvestorKey(
+      user && investorChoices.some((partner) => partner.id === user.id) ? user.id : (investorChoices[0]?.id ?? ""),
+    );
     setInvestedOn(todayISO());
     setReceiptFile(null);
     setFileKey((key) => key + 1);
@@ -94,7 +140,7 @@ export function Investments() {
 
   function beginAdd(partnerId?: string) {
     resetForm();
-    if (partnerId) setInvestorKey(partnerId);
+    if (partnerId && investorChoices.some((partner) => partner.id === partnerId)) setInvestorKey(partnerId);
     setAdding(true);
   }
 
@@ -126,7 +172,7 @@ export function Investments() {
       await reload();
       window.setTimeout(() => setLockPopId((id) => (id === entry.id ? null : id)), 720);
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not lock that investment.");
+      setFormError(errorMessage(err, "Could not lock that investment."));
     }
   }
 
@@ -140,6 +186,10 @@ export function Investments() {
     if (editingId) {
       const previous = entries.find((entry) => entry.id === editingId);
       if (!confirmClosedMonth([investedOn, previous?.investedOn ?? ""], closedMonths)) return;
+    }
+    if (investorKey === "other" && !editingId) {
+      setFormError("Choose Bunnu or Suman.");
+      return;
     }
     setFormError("");
     setSaving(true);
@@ -160,7 +210,7 @@ export function Investments() {
         } catch (err) {
           setAdding(false);
           setEditing(saved.id);
-          setFormError(err instanceof ApiError ? `Saved, but the receipt did not upload. ${err.message}` : "Saved, but the receipt did not upload.");
+          setFormError(`Saved, but the receipt did not upload. ${errorMessage(err)}`);
           await reload();
           return;
         }
@@ -168,7 +218,7 @@ export function Investments() {
       resetForm();
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not save that investment.");
+      setFormError(errorMessage(err, "Could not save that investment."));
     } finally {
       setSaving(false);
     }
@@ -183,7 +233,7 @@ export function Investments() {
       await api(`/api/investments/${editing}/receipt`, { method: "DELETE" });
       await reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not remove that receipt.");
+      setFormError(errorMessage(err, "Could not remove that receipt."));
     }
   }
 
@@ -203,46 +253,69 @@ export function Investments() {
   }
 
   const editor = (
-    <form className="invest-editor" onSubmit={(event) => void onSubmit(event)}>
-      <IndianDateInput required label="Date" value={investedOn} onChange={setInvestedOn} />
-      <select required aria-label="Who invested" value={investorKey} onChange={(event) => setInvestorKey(event.target.value)}>
-        <option value="" disabled>
-          Who invested
-        </option>
-        {partners.map((partner) => (
-          <option key={partner.id} value={partner.id}>
-            {partner.name}
-          </option>
-        ))}
-        <option value="other">Someone else</option>
-      </select>
-      {investorKey === "other" ? (
-        <input required minLength={2} maxLength={80} aria-label="Investor name" placeholder="Name" value={investorName} onChange={(event) => setInvestorName(event.target.value)} />
-      ) : null}
-      <input className="grow" aria-label="Note" placeholder="Note" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
-      <RupeeInput required value={amount} onChange={setAmount} />
-      <label key={clipTick} className={clipTick ? "icon-btn clip-nod" : "icon-btn"} title="Attach a receipt">
-        <Icon name="paperclip" />
-        <input
-          key={fileKey}
-          className="sr-only"
-          type="file"
-          accept="image/jpeg,image/png,image/webp,application/pdf"
-          onChange={(event) => {
-            const file = event.target.files?.[0] ?? null;
-            setReceiptFile(file);
-            if (file) setClipTick((n) => n + 1);
-          }}
-        />
+    <form className="invest-editor sheet-stack" onSubmit={(event) => void onSubmit(event)}>
+      <label className="exp-field">
+        <span>Date</span>
+        <IndianDateInput required label="Date" value={investedOn} onChange={setInvestedOn} />
       </label>
-      {editingEntry?.receiptName ? <ReceiptLink kind="investments" id={editingEntry.id} name={editingEntry.receiptName} /> : null}
-      {editingEntry?.receiptName ? (
-        <button className="text-btn" type="button" onClick={() => void removeReceipt()}>
-          Remove
-        </button>
-      ) : null}
-      {receiptFile ? <span className="file-name">{receiptFile.name}</span> : null}
-      <EditActions saving={saving} onCancel={resetForm} />
+      <label className="exp-field">
+        <span>Who invested</span>
+        <select required aria-label="Who invested" value={investorKey} onChange={(event) => setInvestorKey(event.target.value)}>
+          <option value="" disabled>
+            Who invested
+          </option>
+          {investorChoices.map((partner) => (
+            <option key={partner.id} value={partner.id}>
+              {partner.name}
+            </option>
+          ))}
+          {editingEntry && editingEntry.investorUserId && !investorChoices.some((partner) => partner.id === editingEntry.investorUserId) ? (
+            <option value={editingEntry.investorUserId}>{editingEntry.investorName}</option>
+          ) : null}
+          {editingEntry && !editingEntry.investorUserId ? <option value="other">{editingEntry.investorName}</option> : null}
+        </select>
+      </label>
+      <label className="exp-field">
+        <span>Amount</span>
+        <RupeeInput required value={amount} onChange={setAmount} />
+      </label>
+      <label className="exp-field">
+        <span>Note</span>
+        <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
+      </label>
+      <div className="expense-editor-foot">
+        <div className="sheet-receipt-row">
+          <label key={clipTick} className={clipTick ? "icon-btn clip-nod" : "icon-btn"} title="Attach a receipt">
+            <Icon name="paperclip" />
+            <input
+              key={fileKey}
+              className="sr-only"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                setReceiptFile(file);
+                if (file) setClipTick((n) => n + 1);
+              }}
+            />
+          </label>
+          {editingEntry?.receiptName ? <ReceiptLink kind="investments" id={editingEntry.id} name={editingEntry.receiptName} /> : null}
+          {editingEntry?.receiptName ? (
+            <button className="text-btn" type="button" onClick={() => void removeReceipt()}>
+              Remove
+            </button>
+          ) : null}
+          {receiptFile ? <span className="file-name">{receiptFile.name}</span> : null}
+        </div>
+        <div className="sheet-actions">
+          <Button type="button" onClick={resetForm} disabled={saving}>
+            Cancel
+          </Button>
+          <Button tone="primary" type="submit" disabled={saving}>
+            {saving ? "Saving…" : editing ? "Save changes" : "Add investment"}
+          </Button>
+        </div>
+      </div>
     </form>
   );
 
@@ -252,57 +325,107 @@ export function Investments() {
         title="Investments"
         lede={loading ? "Loading…" : reviewCount ? `${money(total)} · ${reviewCount} to review` : money(total)}
         action={
-          <Button tone="primary" onClick={() => beginAdd()} disabled={adding}>
-            <Icon name="plus" /> New investment
-          </Button>
+          <div className="form-actions">
+            {returnTo ? (
+              <button
+                className="icon-btn day-back"
+                type="button"
+                aria-label="Back to today’s transactions"
+                title="Back"
+                onClick={() => navigate(returnTo)}
+              >
+                <Icon name="back" />
+              </button>
+            ) : null}
+            <Button
+              tone="primary"
+              className="btn-icon"
+              onClick={() => beginAdd(phone ? activeColumn?.partnerId ?? undefined : undefined)}
+              disabled={adding}
+              aria-label="New investment"
+              title="New investment"
+            >
+              <Icon name="plus" />
+            </Button>
+          </div>
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {formError ? <Banner tone="error">{formError}</Banner> : null}
-      {adding ? <div className="editor-band invest-editor-band">{editor}</div> : null}
+      {formError && !sheetOpen ? <Banner tone="error">{formError}</Banner> : null}
 
       {!loading && entries.length === 0 && !adding ? <p className="empty invest-empty">No investments yet.</p> : null}
 
+      {phone && columns.length > 0 ? (
+        <div className="invest-tabs" role="tablist" aria-label="Investors">
+          {columns.map((column) => (
+            <button
+              key={column.key}
+              type="button"
+              role="tab"
+              aria-selected={activeColumn?.key === column.key}
+              className={activeColumn?.key === column.key ? "on" : undefined}
+              onClick={() => setTabKey(column.key)}
+            >
+              {column.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {columns.length > 0 ? (
         <div className={`invest-columns count-${Math.min(columns.length, 2)}`}>
-          {columns.map((column) => {
+          {(phone && activeColumn ? [activeColumn] : columns).map((column) => {
             const share = total > 0 ? (column.cents / total) * 100 : 0;
             return (
               <section key={column.key} className="invest-column" aria-label={`${column.name} investments`}>
                 <header className="invest-column-head">
                   <div>
-                    <h2>{column.name}</h2>
+                    {phone ? null : <h2>{column.name}</h2>}
                     <b>{money(column.cents)}</b>
-                    <span>{share.toFixed(1)}% of capital</span>
+                    {phone ? null : <span>{share.toFixed(1)}% of capital</span>}
                   </div>
-                  {column.partnerId ? (
+                  {!phone && column.partnerId ? (
                     <Button size="small" onClick={() => beginAdd(column.partnerId!)} disabled={adding || Boolean(editing)}>
                       <Icon name="plus" /> Add
                     </Button>
                   ) : null}
                 </header>
-                <div className="invest-share-track" aria-hidden="true">
-                  <i style={{ width: `${share}%` }} />
-                </div>
+                {phone ? null : (
+                  <div className="invest-share-track" aria-hidden="true">
+                    <i style={{ width: `${share}%` }} />
+                  </div>
+                )}
                 <ul className="invest-list">
-                  {column.entries.map((entry) =>
-                    editing === entry.id ? (
-                      <li key={entry.id} className="editor-band">
-                        {editor}
-                      </li>
-                    ) : (
-                      <li
-                        key={entry.id}
-                        id={`entry-${entry.id}`}
-                        className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : ""].filter(Boolean).join(" ") || undefined}
-                      >
+                  {column.entries.map((entry) => (
+                    <li
+                      key={entry.id}
+                      id={`entry-${entry.id}`}
+                      className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : "", editing === entry.id ? "editing" : ""].filter(Boolean).join(" ") || undefined}
+                    >
+                      {phone ? (
+                        <div className="invest-phone-row">
+                          <strong>{money(entry.amountCents)}</strong>
+                          <span>{formatDateShort(entry.investedOn)}</span>
+                          <EntryMenu
+                            needsReview={entry.needsReview}
+                            log={entry.log}
+                            locked={entry.locked}
+                            note={entry.note}
+                            receiptName={entry.receiptName}
+                            receiptKind="investments"
+                            receiptId={entry.id}
+                            onEdit={entry.locked ? undefined : () => beginEdit(entry)}
+                            onLock={entry.locked ? undefined : () => void lockInvestment(entry)}
+                            onReview={() => setReviewOpen((id) => (id === entry.id ? null : entry.id))}
+                          />
+                        </div>
+                      ) : (
                         <div className="invest-item">
                           <div className="invest-item-main">
                             <div className="invest-item-top">
                               <strong>{money(entry.amountCents)}</strong>
                               <span className="invest-item-date">
-                                {formatDate(entry.investedOn)}
-                                {entry.locked ? <span className={lockPopId === entry.id ? "locked-mark lock-pop" : "locked-mark"}>Locked</span> : null}
+                                {formatDateLong(entry.investedOn)}
                                 <HistoryTip entries={entry.log} />
                               </span>
                             </div>
@@ -318,24 +441,29 @@ export function Investments() {
                             onEdit={() => beginEdit(entry)}
                           />
                         </div>
-                        {reviewOpen === entry.id ? (
-                          <ReviewThread
-                            needsReview={entry.needsReview}
-                            log={entry.log}
-                            onSubmit={(note) => addReviewNote(entry, note)}
-                            onClear={(note) => clearReview(entry, note)}
-                            onClose={() => setReviewOpen(null)}
-                          />
-                        ) : null}
-                      </li>
-                    ),
-                  )}
+                      )}
+                      {reviewOpen === entry.id ? (
+                        <ReviewThread
+                          needsReview={entry.needsReview}
+                          log={entry.log}
+                          onSubmit={(note) => addReviewNote(entry, note)}
+                          onClear={(note) => clearReview(entry, note)}
+                          onClose={() => setReviewOpen(null)}
+                        />
+                      ) : null}
+                    </li>
+                  ))}
                 </ul>
               </section>
             );
           })}
         </div>
       ) : null}
+
+      <BottomSheet open={sheetOpen} title={editing ? "Edit investment" : "New investment"} onClose={resetForm}>
+        {formError ? <Banner tone="error">{formError}</Banner> : null}
+        {editor}
+      </BottomSheet>
     </div>
   );
 }

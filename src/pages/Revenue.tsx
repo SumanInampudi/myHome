@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { api, ApiError } from "../api";
+import { Link, useNavigate } from "react-router-dom";
+import { api, errorMessage } from "../api";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
 import { ExpenseCalendar } from "../components/ledger/ExpenseCalendar";
 import { flyLeaf, flyMoney } from "../components/ledger/moneyFlight";
 import { EntryMenu, NoteName } from "../components/ledger/EntryMenu";
-import { EditActions, LockControl } from "../components/ledger/RowActions";
+import { LockControl } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
-import { Banner, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
-import { formatDate, money, paiseToInput, todayISO } from "../format";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { formatDateLong, money, paiseToInput, todayISO } from "../format";
 import type { NamedOption, Revenue as RevenueEntry } from "../types";
 import { useFocusEntry } from "../useFocusEntry";
 import { useLoad } from "../useLoad";
+import { useStickyBannerOffset } from "../useStickyBanner";
 
 type RevenuePage = { entries: RevenueEntry[]; components: NamedOption[]; closedMonths: string[] };
 
 export function Revenue() {
+  const navigate = useNavigate();
   const { data, error, loading, reload } = useLoad(() => api<RevenuePage>("/api/revenues"));
   const [amount, setAmount] = useState("");
   const [receivedOn, setReceivedOn] = useState(todayISO);
@@ -67,8 +69,9 @@ export function Revenue() {
     [entries, selectedDay],
   );
   const selectedDayIn = selectedDayRevenue.reduce((sum, entry) => sum + entry.amountCents, 0);
+  useStickyBannerOffset(Boolean(selectedDay));
 
-  const flashId = useFocusEntry(Boolean(data), (id) => entries.some((entry) => entry.id === id));
+  const { flashId, returnTo } = useFocusEntry(Boolean(data), (id) => entries.some((entry) => entry.id === id));
 
   useEffect(() => {
     if (!flashId || !data) return;
@@ -77,6 +80,17 @@ export function Revenue() {
     setCalendarMonth(target.receivedOn.slice(0, 7));
     setSelectedDay(target.receivedOn);
   }, [flashId, data]);
+
+  function closeDay() {
+    if (returnTo) {
+      navigate(returnTo);
+      return;
+    }
+    setSelectedDay(null);
+    setAdding(false);
+    setEditing(null);
+    setReviewOpen(null);
+  }
 
   useEffect(
     () => () => {
@@ -142,7 +156,7 @@ export function Revenue() {
       await reload();
       window.setTimeout(() => setLockPopId((id) => (id === entry.id ? null : id)), 720);
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not lock that revenue.");
+      setFormError(errorMessage(err, "Could not lock that revenue."));
     }
   }
 
@@ -181,7 +195,7 @@ export function Revenue() {
         }
       }
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not save that revenue.");
+      setFormError(errorMessage(err, "Could not save that revenue."));
     } finally {
       setSaving(false);
     }
@@ -229,11 +243,20 @@ export function Revenue() {
           <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
         <div className="expense-editor-foot">
-          <EditActions saving={saving} onCancel={resetForm} />
+          <div className="sheet-actions">
+            <Button type="button" onClick={resetForm} disabled={saving}>
+              Cancel
+            </Button>
+            <Button tone="primary" type="submit" disabled={saving}>
+              {saving ? "Saving…" : editing ? "Save changes" : "Add revenue"}
+            </Button>
+          </div>
         </div>
       </div>
     </form>
   );
+
+  const sheetOpen = adding || Boolean(editing);
 
   return (
     <div className="page">
@@ -270,12 +293,23 @@ export function Revenue() {
           setEditing(null);
         }}
         onSelectDay={openDay}
+        onEmptyAdd={() => beginAdd(calendarMonth === today.slice(0, 7) ? today : `${calendarMonth}-01`)}
+        emptyAddLabel="Add revenue"
       />
       {selectedDay ? (
-        <section className="day-panel" aria-label={`Revenue on ${formatDate(selectedDay)}`}>
+        <section className="day-panel" aria-label={`Revenue on ${formatDateLong(selectedDay)}`}>
           <header className="day-panel-head">
-            <div>
-              <strong>{formatDate(selectedDay)}</strong>
+            <div className="day-panel-head-main">
+              <button
+                className="icon-btn day-back"
+                type="button"
+                aria-label={returnTo ? "Back to today’s transactions" : "Back to calendar"}
+                title="Back"
+                onClick={closeDay}
+              >
+                <Icon name="back" />
+              </button>
+              <strong>{formatDateLong(selectedDay)}</strong>
               <div className="day-report-stats">
                 <span className="cal-stat in">
                   <em>In</em>
@@ -287,39 +321,20 @@ export function Revenue() {
               <Button size="small" onClick={() => beginAdd(selectedDay)} disabled={adding && receivedOn === selectedDay}>
                 <Icon name="plus" /> Add revenue
               </Button>
-              <button
-                className="text-btn"
-                type="button"
-                onClick={() => {
-                  setSelectedDay(null);
-                  setAdding(false);
-                  setEditing(null);
-                  setReviewOpen(null);
-                }}
-              >
-                Close
-              </button>
             </div>
           </header>
-          {adding && receivedOn === selectedDay ? <div className="editor-band">{editor}</div> : null}
           <ul className="day-panel-list">
             {selectedDayRevenue.length === 0 ? <li className="day-empty">No revenue this day.</li> : null}
-            {selectedDayRevenue.map((entry) =>
-              editing === entry.id ? (
-                <li key={entry.id} className="editor-band">
-                  {editor}
-                </li>
-              ) : (
+            {selectedDayRevenue.map((entry) => (
                 <li
                   key={entry.id}
                   id={`entry-${entry.id}`}
-                  className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : ""].filter(Boolean).join(" ") || undefined}
+                  className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : "", editing === entry.id ? "editing" : ""].filter(Boolean).join(" ") || undefined}
                 >
                   <div className="day-item">
                     <NoteName name={entry.componentName} note={entry.note} />
                     <strong className="amount-in">{money(entry.amountCents)}</strong>
                     <span className="day-tools">
-                      {entry.locked ? <span className={lockPopId === entry.id ? "locked-mark lock-pop" : "locked-mark"}>Locked</span> : null}
                       <LockControl locked={entry.locked} pop={lockPopId === entry.id} onLock={entry.locked ? undefined : () => void lockRevenue(entry)} />
                       {entry.locked ? null : (
                         <button className="icon-btn" type="button" aria-label="Edit" title="Edit" onClick={() => beginEdit(entry)}>
@@ -343,17 +358,25 @@ export function Revenue() {
                     />
                   ) : null}
                 </li>
-              ),
-            )}
+            ))}
             <li className="day-add-row">
               <button type="button" className="day-add-btn in" onClick={() => beginAdd(selectedDay)} disabled={adding && receivedOn === selectedDay && !editing}>
                 <Icon name="plus" />
-                <span>Add revenue for {formatDate(selectedDay)}</span>
+                <span>Add revenue for {formatDateLong(selectedDay)}</span>
               </button>
             </li>
           </ul>
         </section>
       ) : null}
+
+      <BottomSheet
+        open={sheetOpen}
+        title={editing ? "Edit revenue" : "New revenue"}
+        onClose={resetForm}
+      >
+        {formError ? <Banner tone="error">{formError}</Banner> : null}
+        {editor}
+      </BottomSheet>
     </div>
   );
 }
