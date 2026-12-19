@@ -337,15 +337,8 @@ export function Investments() {
                 <Icon name="back" />
               </button>
             ) : null}
-            <Button
-              tone="primary"
-              className="btn-icon"
-              onClick={() => beginAdd(phone ? activeColumn?.partnerId ?? undefined : undefined)}
-              disabled={adding}
-              aria-label="New investment"
-              title="New investment"
-            >
-              <Icon name="plus" />
+            <Button tone="primary" onClick={() => beginAdd()} disabled={adding}>
+              <Icon name="plus" /> New investment
             </Button>
           </div>
         }
@@ -384,7 +377,7 @@ export function Investments() {
                     <b>{money(column.cents)}</b>
                     {phone ? null : <span>{share.toFixed(1)}% of capital</span>}
                   </div>
-                  {!phone && column.partnerId ? (
+                  {column.partnerId ? (
                     <Button size="small" onClick={() => beginAdd(column.partnerId!)} disabled={adding || Boolean(editing)}>
                       <Icon name="plus" /> Add
                     </Button>
