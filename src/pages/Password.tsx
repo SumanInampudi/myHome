@@ -11,7 +11,7 @@ export function Password() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
-  useTitle("Password · EvLeaf");
+  useTitle("Password · myHome");
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();

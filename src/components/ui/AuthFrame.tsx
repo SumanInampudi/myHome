@@ -10,7 +10,7 @@ export function AuthFrame({ title, lede, children, footer }: { title: string; le
       <div className="auth-theme">
         <ThemeToggle />
       </div>
-      <Link to="/" className="auth-logo" aria-label="EvLeaf">
+      <Link to="/" className="auth-logo" aria-label="myHome">
         <BrandLockup />
       </Link>
       <div className="auth-card">

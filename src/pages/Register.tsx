@@ -14,9 +14,9 @@ export function Register() {
   const [signupCode, setSignupCode] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  useTitle("Create account · EvLeaf");
+  useTitle("Create account · myHome");
 
-  if (loading) return <p className="boot">Loading EvLeaf…</p>;
+  if (loading) return <p className="boot">Loading myHome…</p>;
   if (user) return <Navigate to="/books" replace />;
 
   async function onSubmit(event: FormEvent) {
@@ -40,7 +40,7 @@ export function Register() {
   return (
     <AuthFrame
       title="Create your account"
-      lede="Ask a partner for the code. You choose the password, and there is no email check. The partnership has five seats."
+      lede="Enter your access code and choose a password."
       footer={
         <>
           Already registered? <Link to="/login">Sign in</Link>
@@ -75,7 +75,7 @@ export function Register() {
             onChange={(event) => setConfirm(event.target.value)}
           />
         </Field>
-        <Field label="Partner code">
+        <Field label="Access code">
           <input autoComplete="off" required value={signupCode} onChange={(event) => setSignupCode(event.target.value)} />
         </Field>
         <button className="btn primary" type="submit" disabled={saving}>

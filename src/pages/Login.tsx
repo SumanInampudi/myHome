@@ -12,9 +12,9 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  useTitle("Sign in · EvLeaf");
+  useTitle("Sign in · myHome");
 
-  if (loading) return <p className="boot">Loading EvLeaf…</p>;
+  if (loading) return <p className="boot">Loading myHome…</p>;
   if (user) return <Navigate to="/books" replace />;
 
   async function onSubmit(event: FormEvent) {

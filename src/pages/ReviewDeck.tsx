@@ -42,7 +42,7 @@ export function ReviewDeck() {
   const [cleared, setCleared] = useState(0);
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
-  useTitle("Review · EvLeaf");
+  useTitle("Review · myHome");
 
   useEffect(() => {
     if (data) {

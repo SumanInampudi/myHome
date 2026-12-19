@@ -60,7 +60,7 @@ export function Expenses() {
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const cueTimer = useRef<number | null>(null);
-  useTitle("Expenses · EvLeaf");
+  useTitle("Expenses · myHome");
 
   // Only prune when the loaded lists change — not when we select a just-created id
   // before reload finishes, which would clear the new category/payment.

@@ -51,7 +51,7 @@ export function SiteMode() {
   const amountRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const newTypeRef = useRef<HTMLInputElement>(null);
-  useTitle("Site mode · EvLeaf");
+  useTitle("Quick add · myHome");
 
   const today = todayISO();
   const isToday = spentOn === today;
@@ -239,7 +239,7 @@ export function SiteMode() {
       <header className="site-top">
         <span className="site-brand">
           <img src={mark} alt="" />
-          EvLeaf site
+          myHome
         </span>
         <span className="site-user">{user?.name}</span>
         <ThemeToggle />

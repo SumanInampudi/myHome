@@ -9,7 +9,6 @@ const Login = lazy(() => import("./pages/Login").then((module) => ({ default: mo
 const Register = lazy(() => import("./pages/Register").then((module) => ({ default: module.Register })));
 const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
 const Expenses = lazy(() => import("./pages/Expenses").then((module) => ({ default: module.Expenses })));
-const Investments = lazy(() => import("./pages/Investments").then((module) => ({ default: module.Investments })));
 const Revenue = lazy(() => import("./pages/Revenue").then((module) => ({ default: module.Revenue })));
 const RevenueComponents = lazy(() => import("./pages/RevenueComponents").then((module) => ({ default: module.RevenueComponents })));
 const Reports = lazy(() => import("./pages/Reports").then((module) => ({ default: module.Reports })));
@@ -32,7 +31,6 @@ export function App() {
         <Route element={<Private />}>
           <Route path="/books" element={<Dashboard />} />
           <Route path="/books/expenses" element={<Expenses />} />
-          <Route path="/books/investments" element={<Investments />} />
           <Route path="/books/revenue" element={<Revenue />} />
           <Route path="/books/revenue-components" element={<RevenueComponents />} />
           <Route path="/books/reports" element={<Reports />} />

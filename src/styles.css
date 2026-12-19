@@ -1,27 +1,29 @@
 :root {
   --bg: #ffffff;
-  --ink: #1b2118;
+  --ink: #121b2d;
   --panel: #ffffff;
-  --panel-2: #f4f7f1;
-  --line: #d7dfd2;
-  --input-line: #c5d0c0;
-  --lime: #127a2e;
-  --lime-soft: #e7f3dc;
-  --lime-line: #b7d49a;
-  --white: #1b2118;
-  --muted: #5c675b;
-  --placeholder: #8b9488;
-  --danger: #9f1c14;
+  --panel-2: #f8f9fc;
+  --line: #dde2ec;
+  --input-line: #c6cfe0;
+  --lime: #138808;
+  --lime-soft: #eaf6e8;
+  --lime-line: #a9d9a4;
+  --saffron: #ff9933;
+  --navy: #000080;
+  --white: #121b2d;
+  --muted: #4f5d75;
+  --placeholder: #8492a6;
+  --danger: #b42318;
   --danger-soft: #fdeceb;
-  --out: #c45b52;
-  --out-soft: #fff6f4;
-  --out-line: #e7c0bb;
-  --in-soft: #f3faf1;
-  --in-line: #b9d6b4;
-  --track: #e7eee3;
-  --cal-cell: #fbfdf9;
-  --cal-line: #e4ece0;
-  --shadow: rgba(27, 33, 24, 0.08);
+  --out: #d96b00;
+  --out-soft: #fff6ec;
+  --out-line: #f5c68f;
+  --in-soft: #eef8ec;
+  --in-line: #a9d9a4;
+  --track: #e8edf5;
+  --cal-cell: #fcfdff;
+  --cal-line: #e4e9f2;
+  --shadow: rgba(18, 27, 45, 0.08);
   --text: 16px;
   --h1: clamp(28px, 3vw, 36px);
   --h2: 22px;
@@ -30,30 +32,31 @@
 }
 
 html[data-theme="dark"] {
-  /* One flat surface — no light “spots” on rows/calendar */
-  --bg: #121612;
-  --ink: #e8eee6;
-  --panel: #121612;
-  --panel-2: #1a201a;
-  --line: #2e362e;
-  --input-line: #3a433a;
-  --lime: #5cbc6a;
-  --lime-soft: #1a281e;
-  --lime-line: #2f5a38;
-  --white: #e8eee6;
-  --muted: #9aa896;
-  --placeholder: #6f796d;
+  --bg: #0f141c;
+  --ink: #eef2f7;
+  --panel: #0f141c;
+  --panel-2: #171f2b;
+  --line: #273244;
+  --input-line: #35435a;
+  --lime: #2eb84d;
+  --lime-soft: #132619;
+  --lime-line: #245932;
+  --saffron: #ff9933;
+  --navy: #5c7cff;
+  --white: #eef2f7;
+  --muted: #96a4b8;
+  --placeholder: #66758c;
   --danger: #f09890;
   --danger-soft: #2a1c1b;
-  --out: #f0a39b;
-  --out-soft: #1a1616;
-  --out-line: #4a3532;
-  --in-soft: #161a16;
-  --in-line: #2f4a36;
-  --track: #1e261e;
-  --cal-cell: #121612;
-  --cal-line: #2e362e;
-  --shadow: rgba(0, 0, 0, 0.4);
+  --out: #ff9933;
+  --out-soft: #261b10;
+  --out-line: #664019;
+  --in-soft: #122317;
+  --in-line: #245932;
+  --track: #1c2636;
+  --cal-cell: #0f141c;
+  --cal-line: #273244;
+  --shadow: rgba(0, 0, 0, 0.45);
   color-scheme: dark;
 }
 
@@ -71,30 +74,33 @@ body {
   line-height: 1.5;
 }
 
-html[data-theme="dark"] body::after {
-  opacity: 0.03;
+.site-header,
+.top-banner {
+  border-top: 3px solid transparent;
+  border-image: linear-gradient(90deg, #ff9933 0%, #ff9933 33.33%, #ffffff 33.33%, #ffffff 66.66%, #138808 66.66%, #138808 100%) 1;
 }
 
-html[data-theme="dark"] #root::after {
-  opacity: 0.04;
-  filter: brightness(1.4);
+.tricolor-bar {
+  display: inline-block;
+  width: 6px;
+  height: 20px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ff9933 0% 33.33%, #ffffff 33.33% 66.66%, #138808 66.66% 100%);
+  box-shadow: 0 0 0 1px var(--line);
+  flex-shrink: 0;
 }
 
-body::after {
-  content: "";
-  position: fixed;
-  z-index: 0;
-  pointer-events: none;
-  background-repeat: no-repeat;
-  background-size: cover;
-  width: min(420px, 42vw);
-  height: min(540px, 62vh);
-  left: -60px;
-  top: 96px;
-  border-radius: 32px;
-  background-image: url("../brand/station/evleaf-backdrop.jpg");
-  opacity: 0.055;
-  mask-image: linear-gradient(to bottom right, #000 8%, transparent 70%);
+.hero-plain {
+  grid-template-columns: 1fr;
+  max-width: 680px;
+}
+
+.feature-grid-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pulse-bays-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 #root {

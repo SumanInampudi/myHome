@@ -1,30 +1,11 @@
 import { Link } from "react-router-dom";
-import canopy from "../../brand/signs/evleaf-canopy-sign.jpg";
-import charger from "../../brand/signs/evleaf-charger.jpg";
-import door from "../../brand/signs/evleaf-door-decal.jpg";
-import flag from "../../brand/signs/evleaf-feather-flag.jpg";
-import floor from "../../brand/signs/evleaf-floor-decal.jpg";
-import monument from "../../brand/signs/evleaf-monument-sign.jpg";
-import wall from "../../brand/signs/evleaf-wall-sign.jpg";
-import wayfinding from "../../brand/signs/evleaf-wayfinding-sign.jpg";
 import { useAuth } from "../auth";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { BrandLockup, useTitle } from "../components/ui";
 
-const signs = [
-  { src: wall, title: "Wall sign", alt: "EvLeaf wall sign on a station building" },
-  { src: monument, title: "Monument sign", alt: "EvLeaf monument sign beside a charger" },
-  { src: wayfinding, title: "Wayfinding", alt: "EvLeaf wayfinding sign with an arrow" },
-  { src: flag, title: "Feather flag", alt: "EvLeaf feather flag at a driveway" },
-  { src: canopy, title: "Canopy sign", alt: "EvLeaf canopy sign over a charger" },
-  { src: charger, title: "Charger", alt: "EvLeaf charger at night" },
-  { src: door, title: "Door decal", alt: "EvLeaf door decal" },
-  { src: floor, title: "Floor decal", alt: "EvLeaf floor decal" },
-];
-
 export function Home() {
   const { user, loading } = useAuth();
-  useTitle("EvLeaf");
+  useTitle("myHome");
 
   return (
     <>
@@ -35,7 +16,7 @@ export function Home() {
             <ThemeToggle />
             {loading ? null : user ? (
               <Link className="btn primary" to="/books">
-                Open the books
+                Open myHome
               </Link>
             ) : (
               <>
@@ -52,23 +33,23 @@ export function Home() {
       </header>
       <main>
         <div className="wrap">
-          <section className="hero">
+          <section className="hero hero-plain">
             <div>
-              <p className="eyebrow">EV Charging Station</p>
-              <h1>The books for the people building EvLeaf.</h1>
+              <p className="eyebrow">Personal &amp; Home Books</p>
+              <h1>Track your home expenses and monthly revenue.</h1>
               <p className="lede">
-                A private place for the partnership to record expenses, who invested, and the revenue coming in.
-                Five accounts. Passwords you choose. The numbers stay with you.
+                A simple, private place to record daily home expenses and the income you receive every month.
+                Plain, fast, and kept in Indian rupees.
               </p>
               <div className="hero-actions">
                 {user ? (
                   <Link className="btn primary" to="/books">
-                    Open the books
+                    Open myHome
                   </Link>
                 ) : (
                   <>
                     <Link className="btn primary" to="/register">
-                      Join with the partner code
+                      Create account
                     </Link>
                     <Link className="btn ghost" to="/login">
                       Sign in
@@ -77,43 +58,27 @@ export function Home() {
                 )}
               </div>
             </div>
-            <figure className="hero-figure">
-              <img src={wall} alt="EvLeaf wall sign on a station building" />
-            </figure>
           </section>
-          <section className="feature-grid">
+          <section className="feature-grid feature-grid-two">
             <article className="feature">
               <span>01</span>
               <h2>Expenses</h2>
-              <p>Capture each cost and the type it belongs to. Power, rent, equipment, or a type you add.</p>
+              <p>Capture each home cost by category and payment method. Groceries, rent, power, travel, or any type you add.</p>
             </article>
             <article className="feature">
               <span>02</span>
-              <h2>Investments</h2>
-              <p>Write down who put money in and how much. Pick a partner, or type another name.</p>
-            </article>
-            <article className="feature">
-              <span>03</span>
               <h2>Revenue</h2>
-              <p>Record what came in by component. Charging, memberships, and anything else you track.</p>
+              <p>Record what comes in every month by source. Salary, rent, interest, and anything else you track.</p>
             </article>
-          </section>
-          <section className="sign-gallery" aria-label="EvLeaf sign boards">
-            {signs.map((sign) => (
-              <figure key={sign.title} className="sign-card">
-                <img src={sign.src} alt={sign.alt} />
-                <figcaption>{sign.title}</figcaption>
-              </figure>
-            ))}
           </section>
           <div className="caption">
-            <span>Shared books for the partnership.</span>
+            <span>Personal home books.</span>
             <span>Amounts are kept in Indian rupees. Dates follow IST.</span>
           </div>
         </div>
       </main>
       <footer className="site-footer">
-        <div className="wrap">EvLeaf · private partnership site</div>
+        <div className="wrap">myHome · personal expenses &amp; revenue</div>
       </footer>
     </>
   );

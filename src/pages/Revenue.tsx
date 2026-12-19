@@ -34,7 +34,7 @@ export function Revenue() {
   const [lockPopId, setLockPopId] = useState<string | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const cueTimer = useRef<number | null>(null);
-  useTitle("Revenue · EvLeaf");
+  useTitle("Revenue · myHome");
 
   useEffect(() => {
     if (!data) return;

@@ -1,6 +1,6 @@
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
-	"name": "evleaf",
+	"name": "myhome",
 	"compatibility_date": "2026-12-08",
 	"main": "./worker/index.ts",
 	"upload_source_maps": true,
@@ -10,27 +10,21 @@
 			"/api/*"
 		]
 	},
-	// Partners type this when they create an account. Change it before the site is on the internet.
 	"vars": {
 		"SIGNUP_CODE": "05092324"
 	},
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "evleaf-apac",
-			"database_id": "8f20bd5a-c979-4eed-ac01-02ecc73a73bd",
+			"database_name": "myhome-db",
+			"database_id": "ce4354a7-4b32-4e09-9bbc-c9900b833ff7",
 			"migrations_dir": "migrations"
 		}
 	],
 	"r2_buckets": [
 		{
 			"binding": "RECEIPTS",
-			"bucket_name": "evleaf-receipts"
-		},
-		{
-			"bucket_name": "evleaf-receipts",
-			"binding": "evleaf_receipts",
-			"remote": true
+			"bucket_name": "myhome-receipts"
 		}
 	]
 }

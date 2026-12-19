@@ -25,7 +25,7 @@ export function Receipts() {
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
   const [show, setShow] = useState<Show>("all");
   const { data, error, loading } = useLoad(() => api<Wall>(`/api/receipt-wall?month=${month}`), month);
-  useTitle("Receipts · EvLeaf");
+  useTitle("Receipts · myHome");
 
   const tiles = (data?.tiles ?? []).filter((tile) => {
     if (show === "missing") return !tile.receiptName;

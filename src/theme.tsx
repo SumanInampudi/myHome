@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 
 export type Theme = "light" | "dark";
 
-const STORAGE_KEY = "evleaf-theme";
+const STORAGE_KEY = "myhome-theme";
 
 type ThemeContextValue = {
   theme: Theme;
@@ -29,7 +29,7 @@ export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#121612" : "#ffffff");
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#0f141c" : "#ffffff");
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

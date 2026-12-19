@@ -1,7 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import mark from "../../brand/archive/logo-icon.svg";
-import bannerPhoto from "../../brand/signs/evleaf-wall-sign.jpg";
 import { useAuth } from "../auth";
 import { ThemeToggle } from "./ThemeToggle";
 import { TextButton, TextLink } from "./ui";
@@ -9,7 +7,6 @@ import { TextButton, TextLink } from "./ui";
 const links = [
   { to: "/books", label: "Overview", end: true },
   { to: "/books/expenses", label: "Expenses", end: false },
-  { to: "/books/investments", label: "Investments", end: false },
   { to: "/books/revenue", label: "Revenue", end: false },
   { to: "/books/reports", label: "Reports", end: false },
 ];
@@ -27,7 +24,6 @@ const moreGroups = [
     title: "Records",
     links: [
       { to: "/books/assets", label: "Assets" },
-      { to: "/books/settlement", label: "Settlement" },
       { to: "/books/revenue-components", label: "Components" },
     ],
   },
@@ -146,17 +142,14 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <header className="top-banner">
-        <div className="banner-photos" aria-hidden="true">
-          <img src={bannerPhoto} alt="" />
-        </div>
         <div className="banner-row">
-          <NavLink to="/books" end className="banner-brand" aria-label="EvLeaf overview">
-            <img className="side-mark" src={mark} alt="" />
-            <span>EvLeaf</span>
+          <NavLink to="/books" end className="banner-brand" aria-label="myHome overview">
+            <span className="tricolor-bar" aria-hidden="true" />
+            <span>myHome</span>
           </NavLink>
           <BooksNav />
           <Link className="site-jump" to="/books/site">
-            Site mode
+            Quick add
           </Link>
           <div className="banner-user">
             <ThemeToggle />
