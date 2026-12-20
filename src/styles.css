@@ -5716,26 +5716,39 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
 .receivable-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
   margin-bottom: 18px;
 }
 
 .receivable-stat {
   background: var(--panel-2);
   border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
   border-radius: 12px;
-  padding: 14px 16px;
+  padding: 12px 14px;
   display: grid;
   gap: 2px;
 }
 
-.receivable-stat span {
-  font-size: 13px;
+.receivable-stat.accent-owed { border-left-color: var(--out); }
+.receivable-stat.accent-lent { border-left-color: var(--navy); }
+.receivable-stat.accent-repaid { border-left-color: var(--lime); }
+
+.receivable-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
   color: var(--muted);
 }
 
+.receivable-stat-label .icon {
+  width: 14px;
+  height: 14px;
+}
+
 .receivable-stat strong {
-  font-size: 22px;
+  font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -5753,12 +5766,12 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
 }
 
 .receivable-card {
-  background: var(--panel);
+  background: var(--panel-2);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 16px;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .receivable-card.settled {
@@ -5772,15 +5785,92 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
   gap: 12px;
 }
 
+.receivable-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.receivable-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--out-soft);
+  border: 1px solid var(--out-line);
+  color: var(--out);
+  font-weight: 700;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.receivable-avatar.settled {
+  background: var(--lime-soft);
+  border-color: var(--lime-line);
+  color: var(--lime);
+}
+
+.receivable-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .receivable-head h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.receivable-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.receivable-pill .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.receivable-pill.settled {
+  background: var(--lime-soft);
+  color: var(--lime);
+  border: 1px solid var(--lime-line);
+}
+
+.receivable-pill.overdue {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.receivable-pill.progress {
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid var(--line);
 }
 
 .receivable-meta {
-  margin: 2px 0 0;
-  font-size: 13px;
+  margin: 3px 0 0;
+  font-size: 12.5px;
   color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.receivable-meta .icon {
+  width: 13px;
+  height: 13px;
 }
 
 .receivable-due.overdue {
@@ -5791,7 +5881,8 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
 .receivable-amt {
   text-align: right;
   display: grid;
-  gap: 2px;
+  gap: 1px;
+  flex-shrink: 0;
 }
 
 .receivable-amt strong {
@@ -5828,11 +5919,11 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
 .receivable-payments {
   list-style: none;
   margin: 0;
-  padding: 8px 0 0;
+  padding: 10px 0 0;
   border-top: 1px dashed var(--line);
   display: grid;
   gap: 6px;
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 .receivable-payments li {
@@ -5842,11 +5933,17 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
   gap: 10px;
 }
 
-.receivable-pay-right {
+.receivable-pay-date {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-variant-numeric: tabular-nums;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.receivable-pay-date .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--lime);
 }
 
 .receivable-actions {
@@ -5854,12 +5951,30 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 2px;
 }
 
 @media (max-width: 720px) {
   .receivable-stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .receivable-stat.accent-owed {
+    grid-column: 1 / -1;
+  }
+  .receivable-card {
+    padding: 14px;
+  }
+  .receivable-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 12px;
+  }
+  .receivable-actions {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .receivable-actions button {
+    justify-content: center;
   }
 }
 

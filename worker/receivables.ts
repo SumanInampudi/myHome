@@ -19,6 +19,7 @@ type PaymentRow = {
   receivable_id: string;
   paid_on: string;
   amount_cents: number;
+  interest_cents: number;
   note: string;
   created_at: string;
 };
@@ -30,6 +31,27 @@ function optionalDay(raw: unknown): string | null {
   return day(text, "Due date");
 }
 
+function optionalMoneyCents(raw: unknown): number {
+  if (raw === undefined || raw === null) return 0;
+  const text = String(raw).trim();
+  if (!text || text === "0" || text === "0.00") return 0;
+  return moneyCents(text);
+}
+
+async function ensureInterestComponent(db: D1Database, now: string): Promise<string> {
+  const existing = await db
+    .prepare("SELECT id FROM revenue_components WHERE name = ? COLLATE NOCASE")
+    .bind("Interest")
+    .first<{ id: string }>();
+  if (existing) return existing.id;
+  const id = crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO revenue_components (id, name, sort_order, created_at) VALUES (?, ?, 90, ?)")
+    .bind(id, "Interest", now)
+    .run();
+  return id;
+}
+
 export function registerReceivables(app: Hono<AppEnv>): void {
   app.get("/api/receivables", async (c) => {
     const [rowsResult, paymentsResult] = await Promise.all([
@@ -39,7 +61,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
          ORDER BY lent_on DESC, created_at DESC`,
       ).all<ReceivableRow>(),
       c.env.DB.prepare(
-        `SELECT id, receivable_id, paid_on, amount_cents, note, created_at
+        `SELECT id, receivable_id, paid_on, amount_cents, COALESCE(interest_cents, 0) AS interest_cents, note, created_at
          FROM receivable_payments
          ORDER BY paid_on DESC, created_at DESC`,
       ).all<PaymentRow>(),
@@ -62,6 +84,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
         id: payment.id,
         paidOn: payment.paid_on,
         amountCents: payment.amount_cents,
+        interestCents: payment.interest_cents ?? 0,
         note: payment.note,
       }));
       const paidCents = payments.reduce((sum, p) => sum + p.amountCents, 0);
@@ -141,48 +164,42 @@ export function registerReceivables(app: Hono<AppEnv>): void {
     return c.json({ id });
   });
 
-  app.delete("/api/receivables/:id", async (c) => {
-    const id = c.req.param("id");
-    await c.env.DB.prepare("DELETE FROM receivable_payments WHERE receivable_id = ?").bind(id).run();
-    const res = await c.env.DB.prepare("DELETE FROM receivables WHERE id = ?").bind(id).run();
-    if (!res.meta.changes) throw new InputError("That entry was not found.", 404);
-    return c.json({ ok: true });
-  });
-
   app.post("/api/receivables/:id/payments", async (c) => {
     const receivableId = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id, amount_cents FROM receivables WHERE id = ?")
+    const existing = await c.env.DB.prepare("SELECT id, person_name, amount_cents FROM receivables WHERE id = ?")
       .bind(receivableId)
-      .first<{ id: string; amount_cents: number }>();
+      .first<{ id: string; person_name: string; amount_cents: number }>();
     if (!existing) throw new InputError("That entry was not found.", 404);
 
     const body = await jsonObject(c.req.raw);
     const paidOn = day(body.paidOn, "Repayment date");
     const amount = moneyCents(body.amount);
+    const interest = optionalMoneyCents(body.interest);
     const note = noteOf(body.note);
     const user = c.get("user");
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
     await c.env.DB.prepare(
-      `INSERT INTO receivable_payments (id, receivable_id, paid_on, amount_cents, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO receivable_payments (id, receivable_id, paid_on, amount_cents, interest_cents, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, receivableId, paidOn, amount, note, user.id, now)
+      .bind(id, receivableId, paidOn, amount, interest, note, user.id, now)
       .run();
+
+    if (interest > 0) {
+      const componentId = await ensureInterestComponent(c.env.DB, now);
+      const revNote = note
+        ? `Interest from ${existing.person_name} · ${note}`
+        : `Interest from ${existing.person_name}`;
+      await c.env.DB.prepare(
+        `INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(crypto.randomUUID(), componentId, interest, paidOn, revNote.slice(0, 240), user.id, now)
+        .run();
+    }
 
     return c.json({ id }, 201);
-  });
-
-  app.delete("/api/receivables/:id/payments/:paymentId", async (c) => {
-    const receivableId = c.req.param("id");
-    const paymentId = c.req.param("paymentId");
-    const res = await c.env.DB.prepare(
-      "DELETE FROM receivable_payments WHERE id = ? AND receivable_id = ?",
-    )
-      .bind(paymentId, receivableId)
-      .run();
-    if (!res.meta.changes) throw new InputError("That repayment was not found.", 404);
-    return c.json({ ok: true });
   });
 }

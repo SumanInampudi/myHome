@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
-import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, TextButton, useTitle } from "../components/ui";
+import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
 import { formatDateShort, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
@@ -8,6 +8,7 @@ type Repayment = {
   id: string;
   paidOn: string;
   amountCents: number;
+  interestCents: number;
   note: string;
 };
 
@@ -35,6 +36,13 @@ type ReceivablePage = {
 
 type Filter = "open" | "settled" | "all";
 
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
 export function Receivables() {
   const { data, error, loading, reload } = useLoad(() => api<ReceivablePage>("/api/receivables"));
   const [filter, setFilter] = useState<Filter>("open");
@@ -52,6 +60,7 @@ export function Receivables() {
   const [paying, setPaying] = useState<Receivable | null>(null);
   const [paidOn, setPaidOn] = useState(todayISO);
   const [payAmount, setPayAmount] = useState("");
+  const [payInterest, setPayInterest] = useState("");
   const [payNote, setPayNote] = useState("");
   const [paySaving, setPaySaving] = useState(false);
   const [payError, setPayError] = useState("");
@@ -98,6 +107,7 @@ export function Receivables() {
     setPaying(entry);
     setPaidOn(todayISO());
     setPayAmount(paiseToInput(entry.remainingCents));
+    setPayInterest("");
     setPayNote("");
     setPayError("");
   }
@@ -128,7 +138,7 @@ export function Receivables() {
     try {
       await api(`/api/receivables/${paying.id}/payments`, {
         method: "POST",
-        body: JSON.stringify({ paidOn, amount: payAmount, note: payNote }),
+        body: JSON.stringify({ paidOn, amount: payAmount, interest: payInterest, note: payNote }),
       });
       setPaying(null);
       await reload();
@@ -139,31 +149,11 @@ export function Receivables() {
     }
   }
 
-  async function removeEntry(entry: Receivable) {
-    if (!window.confirm(`Delete “${entry.personName}” (${money(entry.amountCents)}) and its repayment history?`)) return;
-    try {
-      await api(`/api/receivables/${entry.id}`, { method: "DELETE" });
-      await reload();
-    } catch (err) {
-      window.alert(errorMessage(err, "Could not delete that entry."));
-    }
-  }
-
-  async function removePayment(entry: Receivable, payment: Repayment) {
-    if (!window.confirm(`Remove repayment of ${money(payment.amountCents)} from ${entry.personName}?`)) return;
-    try {
-      await api(`/api/receivables/${entry.id}/payments/${payment.id}`, { method: "DELETE" });
-      await reload();
-    } catch (err) {
-      window.alert(errorMessage(err, "Could not remove that repayment."));
-    }
-  }
-
   return (
     <div className="page">
       <PageHeader
         title="Owed to me"
-        lede="Money people owe you. Track partial repayments without mixing them into expenses or monthly revenue."
+        lede="Money people owe you. Track partial repayments separately from expenses and revenue."
         action={
           <Button tone="primary" onClick={beginAdd}>
             <Icon name="plus" /> Add person
@@ -183,17 +173,23 @@ export function Receivables() {
       {data ? (
         <>
           <section className="receivable-stats" aria-label="Receivables summary">
-            <div className="receivable-stat">
-              <span>Still owed</span>
+            <div className="receivable-stat accent-owed">
+              <span className="receivable-stat-label">
+                <Icon name="cash" /> Still owed
+              </span>
               <strong className={data.totalOwedCents > 0 ? "out" : "in"}>{money(data.totalOwedCents)}</strong>
               <small>{data.openCount} open</small>
             </div>
-            <div className="receivable-stat">
-              <span>Total lent</span>
+            <div className="receivable-stat accent-lent">
+              <span className="receivable-stat-label">
+                <Icon name="history" /> Total lent
+              </span>
               <strong>{money(data.totalLentCents)}</strong>
             </div>
-            <div className="receivable-stat">
-              <span>Repaid</span>
+            <div className="receivable-stat accent-repaid">
+              <span className="receivable-stat-label">
+                <Icon name="check" /> Repaid
+              </span>
               <strong className="in">{money(data.totalRepaidCents)}</strong>
             </div>
           </section>
@@ -226,24 +222,43 @@ export function Receivables() {
                 return (
                   <li key={entry.id} className={entry.settled ? "receivable-card settled" : "receivable-card"}>
                     <div className="receivable-head">
-                      <div>
-                        <h3>{entry.personName}</h3>
-                        <p className="receivable-meta">
-                          Lent {formatDateShort(entry.lentOn)}
-                          {entry.dueOn ? (
-                            <span className={overdue ? "receivable-due overdue" : "receivable-due"}>
-                              {" "}· Due {formatDateShort(entry.dueOn)}
-                            </span>
-                          ) : null}
-                        </p>
+                      <div className="receivable-person">
+                        <span className={entry.settled ? "receivable-avatar settled" : "receivable-avatar"} aria-hidden="true">
+                          {initialsOf(entry.personName)}
+                        </span>
+                        <div>
+                          <div className="receivable-name-row">
+                            <h3>{entry.personName}</h3>
+                            {entry.settled ? (
+                              <span className="receivable-pill settled">
+                                <Icon name="check" /> Settled
+                              </span>
+                            ) : overdue ? (
+                              <span className="receivable-pill overdue">Overdue</span>
+                            ) : pct > 0 ? (
+                              <span className="receivable-pill progress">{pct}%</span>
+                            ) : null}
+                          </div>
+                          <p className="receivable-meta">
+                            <Icon name="calendar" /> {formatDateShort(entry.lentOn)}
+                            {entry.dueOn ? (
+                              <span className={overdue ? "receivable-due overdue" : "receivable-due"}>
+                                {" "}· Due {formatDateShort(entry.dueOn)}
+                              </span>
+                            ) : null}
+                          </p>
+                        </div>
                       </div>
                       <div className="receivable-amt">
                         <strong className={entry.settled ? "in" : "out"}>
-                          {entry.settled ? "Settled" : money(entry.remainingCents)}
+                          {entry.settled ? money(entry.amountCents) : money(entry.remainingCents)}
                         </strong>
                         <small>
-                          Lent {money(entry.amountCents)}
-                          {entry.paidCents > 0 ? ` · Repaid ${money(entry.paidCents)}` : ""}
+                          {entry.settled
+                            ? "Fully repaid"
+                            : entry.paidCents > 0
+                              ? `of ${money(entry.amountCents)}`
+                              : "Remaining"}
                         </small>
                       </div>
                     </div>
@@ -258,14 +273,17 @@ export function Receivables() {
                       <ul className="receivable-payments">
                         {entry.payments.map((payment) => (
                           <li key={payment.id}>
-                            <span>
+                            <span className="receivable-pay-date">
+                              <Icon name="check" />
                               {formatDateShort(payment.paidOn)}
                               {payment.note ? ` · ${payment.note}` : ""}
                             </span>
-                            <span className="receivable-pay-right">
-                              <b className="in">+{money(payment.amountCents)}</b>
-                              <TextButton onClick={() => void removePayment(entry, payment)}>Remove</TextButton>
-                            </span>
+                            <b className="in">
+                              +{money(payment.amountCents)}
+                              {payment.interestCents > 0 ? (
+                                <small className="receivable-interest"> (+{money(payment.interestCents)} int.)</small>
+                              ) : null}
+                            </b>
                           </li>
                         ))}
                       </ul>
@@ -274,11 +292,12 @@ export function Receivables() {
                     <div className="receivable-actions">
                       {!entry.settled ? (
                         <Button tone="primary" onClick={() => beginPayment(entry)}>
-                          Record repayment
+                          <Icon name="cash" /> Record repayment
                         </Button>
                       ) : null}
-                      <Button onClick={() => beginEdit(entry)}>Edit</Button>
-                      <TextButton onClick={() => void removeEntry(entry)}>Delete</TextButton>
+                      <Button onClick={() => beginEdit(entry)}>
+                        <Icon name="pencil" /> Edit
+                      </Button>
                     </div>
                   </li>
                 );
@@ -341,9 +360,13 @@ export function Receivables() {
           {paying ? (
             <p className="quiet">Remaining balance: {money(paying.remainingCents)}</p>
           ) : null}
-          <Field label="Repayment amount (₹)">
+          <Field label="Principal repaid (₹)">
             <RupeeInput required value={payAmount} onChange={setPayAmount} />
           </Field>
+          <Field label="Interest received (₹, optional)">
+            <RupeeInput value={payInterest} onChange={setPayInterest} placeholder="0" />
+          </Field>
+          <p className="quiet">Any interest received is automatically recorded in Revenue.</p>
           <Field label="Received on">
             <IndianDateInput required value={paidOn} onChange={setPaidOn} />
           </Field>
