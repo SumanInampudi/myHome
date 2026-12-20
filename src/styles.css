@@ -93,15 +93,17 @@ body {
 .banner-brand-group {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 6px;
 }
 
 .site-jump-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
   background: var(--lime);
   color: #ffffff;
@@ -110,8 +112,8 @@ body {
 }
 
 .site-jump-icon .icon {
-  width: 16px;
-  height: 16px;
+  width: 13px;
+  height: 13px;
 }
 
 .site-jump-icon:hover {

@@ -150,7 +150,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <span>myHome</span>
             </NavLink>
             <Link className="site-jump-icon" to="/books/site" aria-label="Quick add" title="Quick add">
-              <Icon name="plus" />
+              <Icon name="power" />
             </Link>
           </div>
           <BooksNav />
