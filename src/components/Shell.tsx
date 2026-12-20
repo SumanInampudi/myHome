@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { ThemeToggle } from "./ThemeToggle";
-import { TextButton, TextLink } from "./ui";
+import { Icon, TextButton, TextLink } from "./ui";
 
 const links = [
   { to: "/books", label: "Overview", end: true },
@@ -144,14 +144,16 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="app-shell">
       <header className="top-banner">
         <div className="banner-row">
-          <NavLink to="/books" end className="banner-brand" aria-label="myHome overview">
-            <span className="tricolor-bar" aria-hidden="true" />
-            <span>myHome</span>
-          </NavLink>
+          <div className="banner-brand-group">
+            <NavLink to="/books" end className="banner-brand" aria-label="myHome overview">
+              <span className="tricolor-bar" aria-hidden="true" />
+              <span>myHome</span>
+            </NavLink>
+            <Link className="site-jump-icon" to="/books/site" aria-label="Quick add" title="Quick add">
+              <Icon name="plus" />
+            </Link>
+          </div>
           <BooksNav />
-          <Link className="site-jump" to="/books/site">
-            Quick add
-          </Link>
           <div className="banner-user">
             <ThemeToggle />
             <b>{user?.name}</b>

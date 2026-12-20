@@ -90,6 +90,34 @@ body {
   flex-shrink: 0;
 }
 
+.banner-brand-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.site-jump-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--lime);
+  color: #ffffff;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.site-jump-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.site-jump-icon:hover {
+  filter: brightness(1.08);
+}
+
 .hero-plain {
   grid-template-columns: 1fr;
   max-width: 680px;
@@ -5716,18 +5744,19 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
 .receivable-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 18px;
+  gap: 6px;
+  margin-bottom: 12px;
 }
 
 .receivable-stat {
   background: var(--panel-2);
   border: 1px solid var(--line);
-  border-left: 3px solid var(--line);
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-left: 2px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
   display: grid;
-  gap: 2px;
+  gap: 0;
+  min-width: 0;
 }
 
 .receivable-stat.accent-owed { border-left-color: var(--out); }
@@ -5737,23 +5766,30 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
 .receivable-stat-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .receivable-stat-label .icon {
-  width: 14px;
-  height: 14px;
+  width: 11px;
+  height: 11px;
 }
 
 .receivable-stat strong {
-  font-size: 20px;
+  font-size: 14px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .receivable-stat small {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
 }
 
@@ -6068,10 +6104,7 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
     flex-shrink: 0;
   }
   .receivable-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .receivable-stat.accent-owed {
-    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .receivable-card {
     padding: 14px;
