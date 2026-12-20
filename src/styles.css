@@ -6158,3 +6158,112 @@ b.owed {
 .bay-tank i.owed {
   background: var(--navy);
 }
+
+/* Simple donut overview */
+.donut-card {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: center;
+  gap: 28px;
+}
+
+.donut-wrap {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  margin: 0 auto;
+}
+
+.donut-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.donut-track {
+  fill: none;
+  stroke: var(--track);
+  stroke-width: 20;
+}
+
+.donut-arc {
+  fill: none;
+  stroke-width: 20;
+  stroke-linecap: butt;
+}
+
+.donut-arc.in { stroke: var(--lime); }
+.donut-arc.owed { stroke: var(--navy); }
+.donut-arc.out { stroke: var(--out); }
+
+.donut-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  pointer-events: none;
+  padding: 0 18px;
+}
+
+.donut-center span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.donut-center strong {
+  font-size: 20px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.donut-stats {
+  display: grid;
+  gap: 10px;
+}
+
+.donut-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.donut-stat:hover {
+  border-color: var(--input-line);
+}
+
+.donut-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.donut-stat strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.donut-stat strong.owed {
+  color: var(--navy);
+}
+
+@media (max-width: 720px) {
+  .donut-card {
+    grid-template-columns: 1fr;
+    padding: 18px;
+    gap: 18px;
+  }
+}
