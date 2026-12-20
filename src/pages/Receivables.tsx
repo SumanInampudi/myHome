@@ -164,7 +164,7 @@ export function Receivables() {
       <PageHeader
         title="Owed to me"
         lede="Money people owe you. Track partial repayments without mixing them into expenses or monthly revenue."
-        actions={
+        action={
           <Button tone="primary" onClick={beginAdd}>
             <Icon name="plus" /> Add person
           </Button>
