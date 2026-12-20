@@ -5999,6 +5999,14 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
 }
 
 @media (max-width: 720px) {
+  .page-head.bar:has(.icon-only-btn) {
+    flex-direction: row;
+    align-items: center;
+  }
+  .page-head.bar .btn.icon-only-btn {
+    width: 38px;
+    flex-shrink: 0;
+  }
   .receivable-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
