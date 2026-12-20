@@ -8,6 +8,7 @@ const links = [
   { to: "/books", label: "Overview", end: true },
   { to: "/books/expenses", label: "Expenses", end: false },
   { to: "/books/revenue", label: "Revenue", end: false },
+  { to: "/books/receivables", label: "Owed to me", end: false },
   { to: "/books/reports", label: "Reports", end: false },
 ];
 

@@ -5711,3 +5711,290 @@ html[data-theme="dark"] .entry-menu-item:hover,
 html[data-theme="dark"] .entry-menu-item:focus-visible {
   background: var(--panel-2) !important;
 }
+
+/* Receivables (Owed to me) */
+.receivable-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.receivable-stat {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 2px;
+}
+
+.receivable-stat span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.receivable-stat strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.receivable-stat small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.receivable-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.receivable-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.receivable-card.settled {
+  opacity: 0.85;
+}
+
+.receivable-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.receivable-head h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.receivable-meta {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.receivable-due.overdue {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.receivable-amt {
+  text-align: right;
+  display: grid;
+  gap: 2px;
+}
+
+.receivable-amt strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.receivable-amt small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.receivable-note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.receivable-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.receivable-bar i {
+  display: block;
+  height: 100%;
+  background: var(--lime);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.receivable-payments {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px dashed var(--line);
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.receivable-payments li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.receivable-pay-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.receivable-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+@media (max-width: 720px) {
+  .receivable-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Financial overview visual */
+.fin-hero {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px 22px;
+  display: grid;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.fin-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.fin-label {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fin-total {
+  display: block;
+  font-size: clamp(28px, 4vw, 38px);
+  line-height: 1.15;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.fin-total.down {
+  color: var(--danger);
+}
+
+.fin-formula {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.fin-formula b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-month-box {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 16px;
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+}
+
+.fin-month-box span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.fin-month-box strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-month-box small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.fin-bar {
+  display: flex;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--track);
+  gap: 2px;
+}
+
+.fin-seg {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+}
+
+.fin-seg.in,
+.fin-dot.in {
+  background: var(--lime);
+}
+
+.fin-seg.out,
+.fin-dot.out {
+  background: var(--out);
+}
+
+.fin-seg.owed,
+.fin-dot.owed {
+  background: var(--navy);
+}
+
+.fin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.fin-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+b.owed {
+  color: var(--navy);
+}
+
+.bay-tank i.owed {
+  background: var(--navy);
+}
