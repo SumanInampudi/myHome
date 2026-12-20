@@ -19,6 +19,8 @@ import schemaFlagsSql from "../migrations/0017_schema_flags.sql?raw";
 import paymentMethodsSql from "../migrations/0018_payment_methods.sql?raw";
 import receivablesSql from "../migrations/0019_receivables.sql?raw";
 import receivableInterestSql from "../migrations/0020_receivable_interest.sql?raw";
+import receivableLockSql from "../migrations/0021_receivable_lock.sql?raw";
+import receivableRateSql from "../migrations/0022_receivable_rate.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
@@ -105,6 +107,8 @@ function ensureDb(db: D1Database): Promise<void> {
       .then(() => applyScript(db, paymentMethodsSql))
       .then(() => applyScript(db, receivablesSql))
       .then(() => applyScript(db, receivableInterestSql))
+      .then(() => applyScript(db, receivableLockSql))
+      .then(() => applyScript(db, receivableRateSql))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
         ready = undefined;

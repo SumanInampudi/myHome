@@ -5852,6 +5852,12 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
   color: var(--danger);
 }
 
+.receivable-pill.locked {
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
 .receivable-pill.progress {
   background: var(--panel);
   color: var(--muted);
@@ -5899,6 +5905,35 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
   margin: 0;
   font-size: 14px;
   color: var(--muted);
+}
+
+.receivable-interest-banner {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--lime-soft);
+  border: 1px solid var(--lime-line);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.receivable-interest-banner span {
+  color: var(--muted);
+}
+
+.check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.check-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--lime);
 }
 
 .receivable-bar {
@@ -5950,8 +5985,17 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   padding-top: 2px;
+}
+
+.icon-only-btn {
+  min-width: 38px;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  justify-content: center;
 }
 
 @media (max-width: 720px) {
@@ -5968,13 +6012,6 @@ html[data-theme="dark"] .entry-menu-item:focus-visible {
     width: 34px;
     height: 34px;
     font-size: 12px;
-  }
-  .receivable-actions {
-    display: grid;
-    grid-template-columns: 1fr auto;
-  }
-  .receivable-actions button {
-    justify-content: center;
   }
 }
 

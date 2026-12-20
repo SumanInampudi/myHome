@@ -10,8 +10,10 @@ type ReceivableRow = {
   lent_on: string;
   due_on: string | null;
   amount_cents: number;
+  interest_rate_monthly: number;
   note: string;
   created_at: string;
+  locked: number;
 };
 
 type PaymentRow = {
@@ -38,16 +40,28 @@ function optionalMoneyCents(raw: unknown): number {
   return moneyCents(text);
 }
 
+function optionalRate(raw: unknown): number {
+  if (raw === undefined || raw === null) return 0;
+  const text = String(raw).trim();
+  if (!text) return 0;
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < 0 || value > 50) {
+    throw new InputError("Interest rate must be between 0 and 50 ₹ per ₹100/month.");
+  }
+  return Math.round(value * 100) / 100;
+}
+
 async function ensureInterestComponent(db: D1Database, now: string): Promise<string> {
+  const name = "Interest on owed amount";
   const existing = await db
     .prepare("SELECT id FROM revenue_components WHERE name = ? COLLATE NOCASE")
-    .bind("Interest")
+    .bind(name)
     .first<{ id: string }>();
   if (existing) return existing.id;
   const id = crypto.randomUUID();
   await db
     .prepare("INSERT INTO revenue_components (id, name, sort_order, created_at) VALUES (?, ?, 90, ?)")
-    .bind(id, "Interest", now)
+    .bind(id, name, now)
     .run();
   return id;
 }
@@ -56,7 +70,9 @@ export function registerReceivables(app: Hono<AppEnv>): void {
   app.get("/api/receivables", async (c) => {
     const [rowsResult, paymentsResult] = await Promise.all([
       c.env.DB.prepare(
-        `SELECT id, person_name, lent_on, due_on, amount_cents, note, created_at
+        `SELECT id, person_name, lent_on, due_on, amount_cents,
+                COALESCE(interest_rate_monthly, 0) AS interest_rate_monthly,
+                note, created_at, COALESCE(locked, 0) AS locked
          FROM receivables
          ORDER BY lent_on DESC, created_at DESC`,
       ).all<ReceivableRow>(),
@@ -88,6 +104,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
         note: payment.note,
       }));
       const paidCents = payments.reduce((sum, p) => sum + p.amountCents, 0);
+      const interestPaidCents = payments.reduce((sum, p) => sum + p.interestCents, 0);
       const remainingCents = Math.max(0, row.amount_cents - paidCents);
       const settled = remainingCents === 0;
 
@@ -102,9 +119,12 @@ export function registerReceivables(app: Hono<AppEnv>): void {
         lentOn: row.lent_on,
         dueOn: row.due_on,
         amountCents: row.amount_cents,
+        interestRateMonthly: Number(row.interest_rate_monthly) || 0,
         paidCents,
+        interestPaidCents,
         remainingCents,
         settled,
+        locked: Number(row.locked) === 1,
         note: row.note,
         payments,
       };
@@ -126,16 +146,17 @@ export function registerReceivables(app: Hono<AppEnv>): void {
     const lentOn = day(body.lentOn, "Lent date");
     const dueOn = optionalDay(body.dueOn);
     const amount = moneyCents(body.amount);
+    const rate = optionalRate(body.interestRateMonthly);
     const note = noteOf(body.note);
     const user = c.get("user");
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
     await c.env.DB.prepare(
-      `INSERT INTO receivables (id, person_name, lent_on, due_on, amount_cents, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO receivables (id, person_name, lent_on, due_on, amount_cents, interest_rate_monthly, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, name, lentOn, dueOn, amount, note, user.id, now)
+      .bind(id, name, lentOn, dueOn, amount, rate, note, user.id, now)
       .run();
 
     return c.json({ id }, 201);
@@ -143,25 +164,36 @@ export function registerReceivables(app: Hono<AppEnv>): void {
 
   app.patch("/api/receivables/:id", async (c) => {
     const id = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id FROM receivables WHERE id = ?").bind(id).first();
+    const existing = await c.env.DB.prepare("SELECT id, COALESCE(locked, 0) AS locked FROM receivables WHERE id = ?")
+      .bind(id)
+      .first<{ id: string; locked: number }>();
     if (!existing) throw new InputError("That entry was not found.", 404);
+    if (Number(existing.locked) === 1) throw new InputError("That entry is locked and cannot be changed.");
 
     const body = await jsonObject(c.req.raw);
     const name = personName(body.personName, "Person name");
     const lentOn = day(body.lentOn, "Lent date");
     const dueOn = optionalDay(body.dueOn);
     const amount = moneyCents(body.amount);
+    const rate = optionalRate(body.interestRateMonthly);
     const note = noteOf(body.note);
 
     await c.env.DB.prepare(
       `UPDATE receivables
-       SET person_name = ?, lent_on = ?, due_on = ?, amount_cents = ?, note = ?
+       SET person_name = ?, lent_on = ?, due_on = ?, amount_cents = ?, interest_rate_monthly = ?, note = ?
        WHERE id = ?`,
     )
-      .bind(name, lentOn, dueOn, amount, note, id)
+      .bind(name, lentOn, dueOn, amount, rate, note, id)
       .run();
 
     return c.json({ id });
+  });
+
+  app.post("/api/receivables/:id/lock", async (c) => {
+    const id = c.req.param("id");
+    const res = await c.env.DB.prepare("UPDATE receivables SET locked = 1 WHERE id = ?").bind(id).run();
+    if (!res.meta.changes) throw new InputError("That entry was not found.", 404);
+    return c.json({ id, locked: true });
   });
 
   app.post("/api/receivables/:id/payments", async (c) => {
@@ -173,8 +205,11 @@ export function registerReceivables(app: Hono<AppEnv>): void {
 
     const body = await jsonObject(c.req.raw);
     const paidOn = day(body.paidOn, "Repayment date");
-    const amount = moneyCents(body.amount);
+    const amount = optionalMoneyCents(body.amount);
     const interest = optionalMoneyCents(body.interest);
+    if (amount <= 0 && interest <= 0) {
+      throw new InputError("Enter a principal or interest amount.");
+    }
     const note = noteOf(body.note);
     const user = c.get("user");
     const id = crypto.randomUUID();

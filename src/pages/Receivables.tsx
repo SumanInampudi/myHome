@@ -18,9 +18,12 @@ type Receivable = {
   lentOn: string;
   dueOn: string | null;
   amountCents: number;
+  interestRateMonthly: number;
   paidCents: number;
+  interestPaidCents: number;
   remainingCents: number;
   settled: boolean;
+  locked: boolean;
   note: string;
   payments: Repayment[];
 };
@@ -43,6 +46,25 @@ function initialsOf(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+function daysBetween(fromIso: string, toIso: string): number {
+  const from = Date.parse(`${fromIso}T00:00:00Z`);
+  const to = Date.parse(`${toIso}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
+  return Math.max(0, Math.round((to - from) / 86_400_000));
+}
+
+function calcAccrued(entry: Receivable, asOfIso: string) {
+  if (entry.settled || entry.interestRateMonthly <= 0 || entry.remainingCents <= 0) {
+    return { days: 0, dailyCents: 0, accruedCents: 0, since: entry.lentOn };
+  }
+  const lastInterestPayment = entry.payments.find((p) => p.interestCents > 0);
+  const since = lastInterestPayment ? lastInterestPayment.paidOn : entry.lentOn;
+  const days = daysBetween(since, asOfIso);
+  const dailyCents = (entry.remainingCents * entry.interestRateMonthly) / (100 * 30);
+  const accruedCents = Math.round(dailyCents * days);
+  return { days, dailyCents: Math.round(dailyCents), accruedCents, since };
+}
+
 export function Receivables() {
   const { data, error, loading, reload } = useLoad(() => api<ReceivablePage>("/api/receivables"));
   const [filter, setFilter] = useState<Filter>("open");
@@ -53,6 +75,8 @@ export function Receivables() {
   const [lentOn, setLentOn] = useState(todayISO);
   const [dueOn, setDueOn] = useState("");
   const [amount, setAmount] = useState("");
+  const [hasInterest, setHasInterest] = useState(false);
+  const [interestRate, setInterestRate] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
@@ -83,6 +107,8 @@ export function Receivables() {
     setLentOn(todayISO());
     setDueOn("");
     setAmount("");
+    setHasInterest(false);
+    setInterestRate("");
     setNote("");
     setFormError("");
   }
@@ -93,23 +119,36 @@ export function Receivables() {
   }
 
   function beginEdit(entry: Receivable) {
+    if (entry.locked) return;
     setEditing(entry.id);
     setPersonName(entry.personName);
     setLentOn(entry.lentOn);
     setDueOn(entry.dueOn ?? "");
     setAmount(paiseToInput(entry.amountCents));
+    setHasInterest(entry.interestRateMonthly > 0);
+    setInterestRate(entry.interestRateMonthly > 0 ? String(entry.interestRateMonthly) : "");
     setNote(entry.note);
     setFormError("");
     setSheetOpen(true);
   }
 
   function beginPayment(entry: Receivable) {
+    const asOf = todayISO();
+    const accrued = calcAccrued(entry, asOf);
     setPaying(entry);
-    setPaidOn(todayISO());
+    setPaidOn(asOf);
     setPayAmount(paiseToInput(entry.remainingCents));
-    setPayInterest("");
+    setPayInterest(accrued.accruedCents > 0 ? paiseToInput(accrued.accruedCents) : "");
     setPayNote("");
     setPayError("");
+  }
+
+  function onPaidOnChange(nextDate: string) {
+    setPaidOn(nextDate);
+    if (paying && paying.interestRateMonthly > 0) {
+      const accrued = calcAccrued(paying, nextDate);
+      setPayInterest(accrued.accruedCents > 0 ? paiseToInput(accrued.accruedCents) : "");
+    }
   }
 
   async function onSubmit(event: FormEvent) {
@@ -119,7 +158,14 @@ export function Receivables() {
     try {
       await api(editing ? `/api/receivables/${editing}` : "/api/receivables", {
         method: editing ? "PATCH" : "POST",
-        body: JSON.stringify({ personName, lentOn, dueOn, amount, note }),
+        body: JSON.stringify({
+          personName,
+          lentOn,
+          dueOn,
+          amount,
+          interestRateMonthly: hasInterest ? interestRate : 0,
+          note,
+        }),
       });
       resetForm();
       await reload();
@@ -127,6 +173,16 @@ export function Receivables() {
       setFormError(errorMessage(err, "Could not save that entry."));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function lockEntry(entry: Receivable) {
+    if (!window.confirm(`Lock ${entry.personName}'s entry? Its name, amount, and dates can't be changed after that. Repayments can still be recorded.`)) return;
+    try {
+      await api(`/api/receivables/${entry.id}/lock`, { method: "POST", body: "{}" });
+      await reload();
+    } catch (err) {
+      window.alert(errorMessage(err, "Could not lock that entry."));
     }
   }
 
@@ -149,14 +205,16 @@ export function Receivables() {
     }
   }
 
+  const payingAccrued = paying ? calcAccrued(paying, paidOn) : null;
+
   return (
     <div className="page">
       <PageHeader
         title="Owed to me"
-        lede="Money people owe you. Track partial repayments separately from expenses and revenue."
+        lede="Money people owe you. Track daily interest and repayments separately from expenses and revenue."
         action={
-          <Button tone="primary" onClick={beginAdd}>
-            <Icon name="plus" /> Add person
+          <Button tone="primary" className="icon-only-btn" onClick={beginAdd} aria-label="Add person" title="Add person">
+            <Icon name="plus" />
           </Button>
         }
       />
@@ -219,6 +277,7 @@ export function Receivables() {
               {visible.map((entry) => {
                 const pct = entry.amountCents > 0 ? Math.min(100, Math.round((entry.paidCents / entry.amountCents) * 100)) : 0;
                 const overdue = !entry.settled && entry.dueOn && entry.dueOn < today;
+                const accrued = calcAccrued(entry, today);
                 return (
                   <li key={entry.id} className={entry.settled ? "receivable-card settled" : "receivable-card"}>
                     <div className="receivable-head">
@@ -229,6 +288,14 @@ export function Receivables() {
                         <div>
                           <div className="receivable-name-row">
                             <h3>{entry.personName}</h3>
+                            {entry.interestRateMonthly > 0 ? (
+                              <span className="receivable-pill progress">{entry.interestRateMonthly}₹/mo</span>
+                            ) : null}
+                            {entry.locked ? (
+                              <span className="receivable-pill locked">
+                                <Icon name="lock" /> Locked
+                              </span>
+                            ) : null}
                             {entry.settled ? (
                               <span className="receivable-pill settled">
                                 <Icon name="check" /> Settled
@@ -263,6 +330,15 @@ export function Receivables() {
                       </div>
                     </div>
 
+                    {!entry.settled && entry.interestRateMonthly > 0 ? (
+                      <p className="receivable-interest-banner">
+                        Accrued interest: <b className="in">{money(accrued.accruedCents)}</b>{" "}
+                        <span>
+                          ({accrued.days} {accrued.days === 1 ? "day" : "days"} · {money(accrued.dailyCents)}/day)
+                        </span>
+                      </p>
+                    ) : null}
+
                     {entry.note ? <p className="receivable-note">{entry.note}</p> : null}
 
                     <div className="receivable-bar" aria-hidden="true">
@@ -279,7 +355,7 @@ export function Receivables() {
                               {payment.note ? ` · ${payment.note}` : ""}
                             </span>
                             <b className="in">
-                              +{money(payment.amountCents)}
+                              {payment.amountCents > 0 ? `+${money(payment.amountCents)}` : "Interest only"}
                               {payment.interestCents > 0 ? (
                                 <small className="receivable-interest"> (+{money(payment.interestCents)} int.)</small>
                               ) : null}
@@ -291,13 +367,26 @@ export function Receivables() {
 
                     <div className="receivable-actions">
                       {!entry.settled ? (
-                        <Button tone="primary" onClick={() => beginPayment(entry)}>
-                          <Icon name="cash" /> Record repayment
+                        <Button
+                          tone="primary"
+                          className="icon-only-btn"
+                          onClick={() => beginPayment(entry)}
+                          aria-label="Record repayment"
+                          title="Record repayment"
+                        >
+                          <Icon name="cash" />
                         </Button>
                       ) : null}
-                      <Button onClick={() => beginEdit(entry)}>
-                        <Icon name="pencil" /> Edit
-                      </Button>
+                      {!entry.locked ? (
+                        <>
+                          <Button className="icon-only-btn" onClick={() => beginEdit(entry)} aria-label="Edit" title="Edit">
+                            <Icon name="pencil" />
+                          </Button>
+                          <Button className="icon-only-btn" onClick={() => void lockEntry(entry)} aria-label="Lock" title="Lock">
+                            <Icon name="lock" />
+                          </Button>
+                        </>
+                      ) : null}
                     </div>
                   </li>
                 );
@@ -331,6 +420,28 @@ export function Receivables() {
               <IndianDateInput value={dueOn} onChange={setDueOn} />
             </Field>
           </div>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={hasInterest}
+              onChange={(event) => setHasInterest(event.target.checked)}
+            />
+            <span>Is this for interest?</span>
+          </label>
+          {hasInterest ? (
+            <Field label="Interest rate (₹ per ₹100 / month)">
+              <input
+                type="number"
+                step="0.05"
+                min="0"
+                max="50"
+                required
+                placeholder="e.g. 1 for 1₹ interest"
+                value={interestRate}
+                onChange={(event) => setInterestRate(event.target.value)}
+              />
+            </Field>
+          ) : null}
           <Field label="Note (optional)">
             <input
               maxLength={240}
@@ -358,17 +469,22 @@ export function Receivables() {
         <form className="stack" onSubmit={(event) => void onSubmitPayment(event)}>
           {payError ? <Banner tone="error">{payError}</Banner> : null}
           {paying ? (
-            <p className="quiet">Remaining balance: {money(paying.remainingCents)}</p>
+            <p className="quiet">
+              Remaining principal: {money(paying.remainingCents)}
+              {payingAccrued && paying.interestRateMonthly > 0
+                ? ` · ${payingAccrued.days} days interest @ ${paying.interestRateMonthly}₹/mo = ${money(payingAccrued.accruedCents)}`
+                : ""}
+            </p>
           ) : null}
-          <Field label="Principal repaid (₹)">
-            <RupeeInput required value={payAmount} onChange={setPayAmount} />
+          <Field label="Principal repaid (₹, 0 for interest-only)">
+            <RupeeInput value={payAmount} onChange={setPayAmount} placeholder="0" />
           </Field>
           <Field label="Interest received (₹, optional)">
             <RupeeInput value={payInterest} onChange={setPayInterest} placeholder="0" />
           </Field>
-          <p className="quiet">Any interest received is automatically recorded in Revenue.</p>
+          <p className="quiet">Interest received is automatically added to Revenue as “Interest on owed amount”.</p>
           <Field label="Received on">
-            <IndianDateInput required value={paidOn} onChange={setPaidOn} />
+            <IndianDateInput required value={paidOn} onChange={onPaidOnChange} />
           </Field>
           <Field label="Note (optional)">
             <input
