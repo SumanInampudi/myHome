@@ -2,16 +2,20 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Banner, Boot, Button, useTitle } from "../components/ui";
 import { money } from "../format";
-import type { Summary } from "../types";
 import { useLoad } from "../useLoad";
 
 type ReceivablesSummary = {
   totalOwedCents: number;
-  openCount: number;
+};
+
+type CashSummary = {
+  cashCents: number;
+  bankCents: number;
+  expensesCents: number;
 };
 
 type OverviewData = {
-  summary: Summary;
+  cash: CashSummary;
   receivables: ReceivablesSummary;
 };
 
@@ -20,11 +24,11 @@ const CIRC = 2 * Math.PI * R;
 
 export function Dashboard() {
   const { data, error, loading, reload } = useLoad<OverviewData>(async () => {
-    const [summary, receivables] = await Promise.all([
-      api<Summary>("/api/summary"),
+    const [cash, receivables] = await Promise.all([
+      api<CashSummary>("/api/cash"),
       api<ReceivablesSummary>("/api/receivables"),
     ]);
-    return { summary, receivables };
+    return { cash, receivables };
   });
   useTitle("Overview · myHome");
 
@@ -38,16 +42,20 @@ export function Dashboard() {
     );
   }
 
-  const bankCents = data.summary.revenueCents - data.summary.expensesCents;
+  const bankCents = data.cash.bankCents;
+  const cashCents = data.cash.cashCents;
   const owedCents = data.receivables.totalOwedCents;
-  const expensesCents = data.summary.expensesCents;
+  const expensesCents = data.cash.expensesCents;
+  const onHand = bankCents + cashCents;
 
   const bankSlice = Math.max(bankCents, 0);
-  const total = bankSlice + owedCents + expensesCents;
+  const cashSlice = Math.max(cashCents, 0);
+  const total = bankSlice + cashSlice + owedCents + expensesCents;
 
   const segments = total > 0
     ? [
         { key: "bank", value: bankSlice, cls: "in" },
+        { key: "cash", value: cashSlice, cls: "cash" },
         { key: "owed", value: owedCents, cls: "owed" },
         { key: "expenses", value: expensesCents, cls: "out" },
       ].filter((s) => s.value > 0)
@@ -63,7 +71,7 @@ export function Dashboard() {
 
       <section className="donut-card" aria-label="Financial overview">
         <div className="donut-wrap">
-          <svg className="donut-svg" viewBox="0 0 200 200" role="img" aria-label="Current Bank Balance, Owed amount, and Expenses">
+          <svg className="donut-svg" viewBox="0 0 200 200" role="img" aria-label="Bank, cash, owed amount, and expenses">
             <circle className="donut-track" cx="100" cy="100" r={R} />
             {segments.map((seg) => {
               const len = (seg.value / total) * CIRC;
@@ -83,17 +91,23 @@ export function Dashboard() {
             })}
           </svg>
           <div className="donut-center">
-            <span>Bank balance</span>
-            <strong className={bankCents < 0 ? "out" : "in"}>{money(bankCents)}</strong>
+            <span>On hand</span>
+            <strong className={onHand < 0 ? "out" : "in"}>{money(onHand)}</strong>
           </div>
         </div>
 
         <div className="donut-stats">
-          <Link to="/books/revenue" className="donut-stat">
+          <Link to="/books/cash" className="donut-stat">
             <span className="donut-stat-label">
-              <i className="fin-dot in" /> Current Bank Balance
+              <i className="fin-dot in" /> Bank
             </span>
             <strong className={bankCents < 0 ? "out" : "in"}>{money(bankCents)}</strong>
+          </Link>
+          <Link to="/books/cash" className="donut-stat">
+            <span className="donut-stat-label">
+              <i className="fin-dot cash" /> Cash
+            </span>
+            <strong className={cashCents < 0 ? "out" : undefined}>{money(cashCents)}</strong>
           </Link>
           <Link to="/books/receivables" className="donut-stat">
             <span className="donut-stat-label">

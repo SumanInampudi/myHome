@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
-import { ThemeToggle } from "./ThemeToggle";
 import { Icon, TextButton, TextLink } from "./ui";
 
 const links = [
@@ -9,6 +8,7 @@ const links = [
   { to: "/books/expenses", label: "Expenses", end: false },
   { to: "/books/revenue", label: "Revenue", end: false },
   { to: "/books/receivables", label: "Owed to me", end: false },
+  { to: "/books/cash", label: "Cash", end: false },
   { to: "/books/reports", label: "Reports", end: false },
 ];
 
@@ -155,7 +155,6 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
           <BooksNav />
           <div className="banner-user">
-            <ThemeToggle />
             <b>{user?.name}</b>
             <TextLink to="/books/password">Password</TextLink>
             <TextButton onClick={() => void signOut()}>Sign out</TextButton>

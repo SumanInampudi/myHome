@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
-import { ThemeToggle } from "../components/ThemeToggle";
 import { BrandLockup, useTitle } from "../components/ui";
 
 export function Home() {
@@ -13,7 +12,6 @@ export function Home() {
         <div className="wrap site-header-inner">
           <BrandLockup />
           <div className="header-actions">
-            <ThemeToggle />
             {loading ? null : user ? (
               <Link className="btn primary" to="/books">
                 Open myHome
