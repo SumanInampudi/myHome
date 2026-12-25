@@ -618,6 +618,119 @@ html[data-theme="dark"] .banner-photos::after {
 
 .app-main { padding: 32px 28px 72px; }
 
+.phone-shell .app-main {
+  padding: 16px 14px calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+.phone-top {
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+
+.phone-tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+
+.phone-tabs a,
+.phone-tabs button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-decoration: none;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.phone-tabs .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.phone-tabs a.active,
+.phone-tabs button.active {
+  color: var(--lime);
+}
+
+.phone-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+.phone-menu-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.phone-menu-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: min(78vh, 640px);
+  overflow: auto;
+  padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+  background: var(--panel-2);
+  border-radius: 18px 18px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.phone-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.phone-menu-list {
+  display: grid;
+  gap: 4px;
+}
+
+.phone-menu-list a,
+.phone-menu-list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  text-decoration: none;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+
+.phone-menu-list a.active {
+  background: var(--lime-soft);
+  color: var(--lime);
+}
+
+.phone-menu-list .icon {
+  width: 18px;
+  height: 18px;
+}
+
 .page { width: 100%; }
 
 .page-head { margin-bottom: 22px; }

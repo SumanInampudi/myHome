@@ -1,139 +1,37 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
-import { Icon, TextButton, TextLink } from "./ui";
+import { Icon } from "./ui";
+import type { IconName } from "./ui/Icon";
 
-const links = [
-  { to: "/books", label: "Overview", end: true },
-  { to: "/books/expenses", label: "Expenses", end: false },
-  { to: "/books/revenue", label: "Revenue", end: false },
-  { to: "/books/receivables", label: "Owed to me", end: false },
-  { to: "/books/cash", label: "Cash", end: false },
-  { to: "/books/reports", label: "Reports", end: false },
+const tabs: { to: string; label: string; icon: IconName; end?: boolean }[] = [
+  { to: "/books", label: "Home", icon: "home", end: true },
+  { to: "/books/expenses", label: "Spend", icon: "cash" },
+  { to: "/books/revenue", label: "Income", icon: "bank" },
+  { to: "/books/receivables", label: "Owed", icon: "labour" },
 ];
 
-const moreGroups = [
-  {
-    title: "Daily",
-    links: [
-      { to: "/books/review", label: "Review" },
-      { to: "/books/receipts", label: "Receipts" },
-      { to: "/books/bills", label: "Bills" },
-    ],
-  },
-  {
-    title: "Records",
-    links: [
-      { to: "/books/assets", label: "Assets" },
-      { to: "/books/revenue-components", label: "Components" },
-    ],
-  },
+const menuLinks: { to: string; label: string; icon: IconName }[] = [
+  { to: "/books/cash", label: "Cash", icon: "cash" },
+  { to: "/books/reports", label: "Reports", icon: "chart" },
+  { to: "/books/review", label: "Review", icon: "flag" },
+  { to: "/books/receipts", label: "Receipts", icon: "paperclip" },
+  { to: "/books/bills", label: "Bills", icon: "calendar" },
+  { to: "/books/assets", label: "Assets", icon: "equipment" },
+  { to: "/books/revenue-components", label: "Income types", icon: "tag" },
+  { to: "/books/password", label: "Password", icon: "lock" },
 ];
-
-function MoreMenu() {
-  const [open, setOpen] = useState(false);
-  const [box, setBox] = useState({ top: 0, left: 0, width: 320 });
-  const root = useRef<HTMLDivElement>(null);
-  const { pathname } = useLocation();
-  const inside = moreGroups.some((group) => group.links.some((link) => pathname.startsWith(link.to)));
-
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointer(event: PointerEvent) {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className="more-nav" ref={root}>
-      <button
-        type="button"
-        className={inside || open ? "more-toggle active" : "more-toggle"}
-        aria-expanded={open}
-        aria-haspopup="true"
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const width = Math.min(520, window.innerWidth - 16);
-          setBox({ top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), width });
-          setOpen((value) => !value);
-        }}
-      >
-        More <span aria-hidden="true">▾</span>
-      </button>
-      {open ? (
-        <div className="more-pop" role="menu" style={{ top: box.top, left: box.left, width: box.width }}>
-          {moreGroups.map((group) => (
-            <div key={group.title} className="more-group">
-              <span>{group.title}</span>
-              {group.links.map((link) => (
-                <NavLink key={link.to} to={link.to} role="menuitem">
-                  {link.label}
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function BooksNav() {
-  const { pathname } = useLocation();
-  const navRef = useRef<HTMLElement>(null);
-  const [ink, setInk] = useState({ left: 0, width: 0 });
-
-  useLayoutEffect(() => {
-    const nav = navRef.current;
-    if (!nav) return;
-    function place() {
-      const root = navRef.current;
-      if (!root) return;
-      const active =
-        (root.querySelector(":scope > a.active") as HTMLElement | null) ??
-        (root.querySelector(":scope > .more-nav .more-toggle.active") as HTMLElement | null);
-      if (!active) {
-        setInk({ left: 0, width: 0 });
-        return;
-      }
-      const box = root.getBoundingClientRect();
-      const item = active.getBoundingClientRect();
-      setInk({ left: item.left - box.left, width: item.width });
-    }
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [pathname]);
-
-  return (
-    <nav className="banner-nav" ref={navRef} aria-label="Books">
-      {links.map((link) => (
-        <NavLink key={link.to} to={link.to} end={link.end}>
-          {link.label}
-        </NavLink>
-      ))}
-      <MoreMenu />
-      <i className="nav-ink" style={{ left: ink.left, width: ink.width }} aria-hidden="true" />
-    </nav>
-  );
-}
 
 export function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuActive = menuLinks.some((link) => pathname.startsWith(link.to));
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
 
   async function signOut() {
     await logout();
@@ -141,27 +39,58 @@ export function Shell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell phone-shell">
       <header className="top-banner">
-        <div className="banner-row">
-          <div className="banner-brand-group">
-            <NavLink to="/books" end className="banner-brand" aria-label="myHome overview">
-              <span className="tricolor-bar" aria-hidden="true" />
-              <span>myHome</span>
-            </NavLink>
-            <Link className="site-jump-icon" to="/books/site" aria-label="Quick add" title="Quick add">
-              <Icon name="power" />
-            </Link>
-          </div>
-          <BooksNav />
-          <div className="banner-user">
-            <b>{user?.name}</b>
-            <TextLink to="/books/password">Password</TextLink>
-            <TextButton onClick={() => void signOut()}>Sign out</TextButton>
-          </div>
+        <div className="banner-row phone-top">
+          <NavLink to="/books" end className="banner-brand" aria-label="myHome overview">
+            <span className="tricolor-bar" aria-hidden="true" />
+            <span>myHome</span>
+          </NavLink>
+          <Link className="site-jump-icon" to="/books/site" aria-label="Quick add" title="Quick add">
+            <Icon name="power" />
+          </Link>
         </div>
       </header>
       <div className="app-main">{children}</div>
+
+      {menuOpen ? (
+        <div className="phone-menu" role="dialog" aria-label="Menu">
+          <button type="button" className="phone-menu-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
+          <div className="phone-menu-sheet">
+            <div className="phone-menu-head">
+              <strong>{user?.name}</strong>
+              <button type="button" className="icon-btn" aria-label="Close" onClick={() => setMenuOpen(false)}>
+                <Icon name="x" />
+              </button>
+            </div>
+            <nav className="phone-menu-list">
+              {menuLinks.map((link) => (
+                <NavLink key={link.to} to={link.to}>
+                  <Icon name={link.icon} />
+                  <span>{link.label}</span>
+                </NavLink>
+              ))}
+              <button type="button" onClick={() => void signOut()}>
+                <Icon name="back" />
+                <span>Sign out</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+      ) : null}
+
+      <nav className="phone-tabs" aria-label="Main">
+        {tabs.map((tab) => (
+          <NavLink key={tab.to} to={tab.to} end={tab.end}>
+            <Icon name={tab.icon} />
+            <span>{tab.label}</span>
+          </NavLink>
+        ))}
+        <button type="button" className={menuOpen || menuActive ? "active" : undefined} onClick={() => setMenuOpen(true)}>
+          <Icon name="more" />
+          <span>Menu</span>
+        </button>
+      </nav>
     </div>
   );
 }
