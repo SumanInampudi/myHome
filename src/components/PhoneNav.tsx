@@ -12,19 +12,40 @@ const tabs: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/books/receivables", label: "Owed", icon: "labour" },
 ];
 
-const menuLinks: { to: string; label: string; icon: IconName }[] = [
-  { to: "/books/site", label: "Site Mode", icon: "power" },
-  { to: "/books/expenses", label: "Expenses", icon: "cash" },
-  { to: "/books/payables", label: "I owe", icon: "flag" },
-  { to: "/books/cash", label: "Cash", icon: "cash" },
-  { to: "/books/reports", label: "Reports", icon: "chart" },
-  { to: "/books/review", label: "Review", icon: "flag" },
-  { to: "/books/receipts", label: "Receipts", icon: "paperclip" },
-  { to: "/books/bills", label: "Bills", icon: "calendar" },
-  { to: "/books/assets", label: "Assets", icon: "equipment" },
-  { to: "/books/revenue-components", label: "Income types", icon: "tag" },
-  { to: "/books/password", label: "Password", icon: "lock" },
+const menuGroups: { label: string; links: { to: string; label: string; icon: IconName }[] }[] = [
+  {
+    label: "Money",
+    links: [
+      { to: "/books/expenses", label: "Expenses", icon: "cash" },
+      { to: "/books/cash", label: "Cash", icon: "cash" },
+      { to: "/books/payables", label: "I owe", icon: "flag" },
+      { to: "/books/bills", label: "Bills", icon: "calendar" },
+    ],
+  },
+  {
+    label: "Records",
+    links: [
+      { to: "/books/receipts", label: "Receipts", icon: "paperclip" },
+      { to: "/books/assets", label: "Assets", icon: "equipment" },
+    ],
+  },
+  {
+    label: "Check",
+    links: [
+      { to: "/books/reports", label: "Reports", icon: "chart" },
+      { to: "/books/review", label: "Review", icon: "flag" },
+    ],
+  },
+  {
+    label: "Account",
+    links: [
+      { to: "/books/revenue-components", label: "Income types", icon: "tag" },
+      { to: "/books/password", label: "Password", icon: "lock" },
+    ],
+  },
 ];
+
+const menuLinks = menuGroups.flatMap((group) => group.links);
 
 export function PhoneNav() {
   const { user, logout } = useAuth();
@@ -57,13 +78,18 @@ export function PhoneNav() {
               </button>
             </div>
             <nav className="phone-menu-list">
-              {menuLinks.map((link) => (
-                <NavLink key={link.to} to={link.to}>
-                  <Icon name={link.icon} />
-                  <span>{link.label}</span>
-                </NavLink>
+              {menuGroups.map((group) => (
+                <div className="phone-menu-group" key={group.label}>
+                  <span>{group.label}</span>
+                  {group.links.map((link) => (
+                    <NavLink key={link.to} to={link.to}>
+                      <Icon name={link.icon} />
+                      <span>{link.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
               ))}
-              <button type="button" onClick={() => void signOut()}>
+              <button type="button" className="phone-menu-signout" onClick={() => void signOut()}>
                 <Icon name="back" />
                 <span>Sign out</span>
               </button>

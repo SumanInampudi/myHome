@@ -716,9 +716,9 @@ html[data-theme="dark"] .banner-photos::after {
   left: 0;
   right: 0;
   bottom: 0;
-  max-height: min(78vh, 640px);
+  max-height: min(90vh, 720px);
   overflow: auto;
-  padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
   background: var(--panel-2);
   border-radius: 18px 18px 0 0;
   border-top: 1px solid var(--line);
@@ -728,12 +728,31 @@ html[data-theme="dark"] .banner-photos::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 2px;
 }
 
 .phone-menu-list {
   display: grid;
-  gap: 4px;
+  gap: 0;
+}
+
+.phone-menu-group {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0 2px;
+}
+
+.phone-menu-group + .phone-menu-group {
+  border-top: 1px solid var(--line);
+}
+
+.phone-menu-group > span {
+  padding: 2px 10px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .phone-menu-list a,
@@ -742,7 +761,7 @@ html[data-theme="dark"] .banner-photos::after {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 12px 10px;
+  padding: 8px 10px;
   border: 0;
   border-radius: 12px;
   background: none;
@@ -758,9 +777,28 @@ html[data-theme="dark"] .banner-photos::after {
   color: var(--lime);
 }
 
+.phone-menu-list .phone-menu-signout {
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding-top: 10px;
+}
+
 .phone-menu-list .icon {
   width: 18px;
   height: 18px;
+}
+
+@media (max-height: 700px) {
+  .phone-menu-sheet {
+    max-height: 96vh;
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+  .phone-menu-group { padding: 4px 0 1px; }
+  .phone-menu-list a,
+  .phone-menu-list button { padding: 6px 10px; }
+  .phone-menu-list .phone-menu-signout { padding-top: 8px; }
 }
 
 .page { width: 100%; }
