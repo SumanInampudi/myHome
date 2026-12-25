@@ -27,6 +27,7 @@ export function Home() {
                 </Link>
               </>
             )}
+            <ThemePicker />
           </div>
         </div>
       </header>
@@ -70,7 +71,6 @@ export function Home() {
               <p>Record what comes in every month by source. Salary, rent, interest, and anything else you track.</p>
             </article>
           </section>
-          <ThemePicker />
           <div className="caption">
             <span>Personal home books.</span>
             <span>Amounts are kept in Indian rupees. Dates follow IST.</span>

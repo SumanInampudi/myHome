@@ -320,7 +320,7 @@ button:disabled { opacity: 0.55; cursor: wait; }
   display: block;
 }
 
-.header-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 
 .hero {
   display: grid;
@@ -6544,17 +6544,33 @@ b.owed {
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 11px;
-  color: #0f141c;
-  background: linear-gradient(160deg, var(--out) 0%, var(--lime) 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  color: var(--lime);
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1.5px var(--lime);
   flex-shrink: 0;
 }
 
-.pocket-mark .icon {
-  width: 18px;
-  height: 18px;
-  stroke-width: 2.1;
+.pocket-mark svg {
+  width: 28px;
+  height: 28px;
+}
+
+.pocket-mark circle:first-child {
+  fill: var(--lime-soft);
+}
+
+.pocket-mark-ring {
+  fill: none;
+  stroke: var(--lime);
+  stroke-width: 1.4;
+}
+
+.pocket-mark text {
+  fill: var(--lime);
+  font-size: 13px;
+  font-weight: 800;
+  font-family: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
 }
 
 .banner-brand-text {
@@ -6587,10 +6603,61 @@ b.owed {
   height: 38px;
 }
 
-html[data-palette="flag"] .pocket-mark,
-html:not([data-palette]) .pocket-mark {
-  background: linear-gradient(160deg, #ff9933 0%, #f0c14a 46%, #2eb84d 100%);
+.header-tools,
+.auth-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
+
+.auth-top {
+  width: min(100%, 420px);
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.auth-top .auth-logo { margin-bottom: 0; }
+
+.theme-menu { position: relative; }
+
+.theme-menu-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  cursor: pointer;
+}
+
+.theme-menu-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  gap: 8px;
+  width: min(280px, calc(100vw - 28px));
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel-2);
+  box-shadow: 0 16px 40px var(--shadow);
+}
+
+.site-brand .pocket-mark {
+  width: 28px;
+  height: 28px;
+}
+
+.site-brand .pocket-mark svg {
+  width: 24px;
+  height: 24px;
+}
+
+.site-top .theme-menu { margin-left: auto; }
 
 .worth-card {
   display: grid;

@@ -6,6 +6,8 @@ import { categoryIcon } from "../categoryIcon";
 import { paymentIcon } from "../paymentIcon";
 import { flyMoney } from "../components/ledger/moneyFlight";
 import { PhoneNav } from "../components/PhoneNav";
+import { ThemePicker } from "../components/ThemePicker";
+import { BrandMark } from "../components/ui/BrandMark";
 import { CategoryLabel } from "../components/NamedLabel";
 import { Icon, IndianDateInput, RupeeInput, useTitle } from "../components/ui";
 import { formatDateLong, money, paiseToInput, todayISO } from "../format";
@@ -237,10 +239,11 @@ export function SiteMode() {
     <div className="site-mode">
       <header className="site-top">
         <span className="site-brand">
-          <Icon name="pocket" />
+          <BrandMark />
           My Pocket
         </span>
         <span className="site-user">{user?.name}</span>
+        <ThemePicker />
         <Link to="/books" className="site-back" aria-label="Back to books" title="Back to books">
           <Icon name="back" />
           <span>Books</span>

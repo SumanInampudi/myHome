@@ -2,7 +2,8 @@ import { type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { formatDateShort, todayISO } from "../format";
 import { PhoneNav } from "./PhoneNav";
-import { Icon } from "./ui";
+import { ThemePicker } from "./ThemePicker";
+import { BrandMark } from "./ui/BrandMark";
 
 export function Shell({ children }: { children: ReactNode }) {
   return (
@@ -10,15 +11,16 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className="top-banner">
         <div className="banner-row phone-top">
           <NavLink to="/books" end className="banner-brand" aria-label="My Pocket overview">
-            <span className="pocket-mark" aria-hidden="true">
-              <Icon name="pocket" />
-            </span>
+            <BrandMark />
             <span className="banner-brand-text">
               <b>My Pocket</b>
               <small>Home books</small>
             </span>
           </NavLink>
-          <time className="header-date" dateTime={todayISO()}>{formatDateShort(todayISO())}</time>
+          <div className="header-tools">
+            <time className="header-date" dateTime={todayISO()}>{formatDateShort(todayISO())}</time>
+            <ThemePicker />
+          </div>
         </div>
       </header>
       <div className="app-main">{children}</div>

@@ -7,9 +7,12 @@ import { Panel } from "./Panel";
 export function AuthFrame({ title, lede, children, footer }: { title: string; lede: string; children: ReactNode; footer: ReactNode }) {
   return (
     <main className="auth-screen">
-      <Link to="/" className="auth-logo" aria-label="My Pocket">
-        <BrandLockup />
-      </Link>
+      <div className="auth-top">
+        <Link to="/" className="auth-logo" aria-label="My Pocket">
+          <BrandLockup />
+        </Link>
+        <ThemePicker />
+      </div>
       <div className="auth-card">
         <Panel>
           <h1>{title}</h1>
@@ -17,7 +20,6 @@ export function AuthFrame({ title, lede, children, footer }: { title: string; le
           {children}
         </Panel>
       </div>
-      <ThemePicker compact />
       <p className="auth-footer">{footer}</p>
     </main>
   );
