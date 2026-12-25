@@ -24,6 +24,7 @@ import receivableRateSql from "../migrations/0022_receivable_rate.sql?raw";
 import cashSql from "../migrations/0023_cash_pocket.sql?raw";
 import revenuePaymentSql from "../migrations/0024_revenue_payment.sql?raw";
 import payablesSql from "../migrations/0025_payables.sql?raw";
+import payableInterestSql from "../migrations/0026_payable_interest.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
@@ -117,6 +118,8 @@ function ensureDb(db: D1Database): Promise<void> {
       .then(() => applyScript(db, cashSql))
       .then(() => applyScript(db, revenuePaymentSql))
       .then(() => applyScript(db, payablesSql))
+      .then(() => applyScript(db, payableInterestSql))
+      .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
         ready = undefined;
@@ -125,6 +128,35 @@ function ensureDb(db: D1Database): Promise<void> {
       });
   }
   return ready;
+}
+
+async function relaxPayablePaymentsOnce(db: D1Database): Promise<void> {
+  const done = await db.prepare("SELECT key FROM schema_flags WHERE key = ?").bind("payable_payments_allow_zero").first();
+  if (done) return;
+  const columns = await db.prepare("PRAGMA table_info(payable_payments)").all<{ name: string }>();
+  if (!columns.results.some((column) => column.name === "interest_cents")) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS payable_payments_rebuild (
+      id TEXT PRIMARY KEY,
+      payable_id TEXT NOT NULL REFERENCES payables(id) ON DELETE CASCADE,
+      paid_on TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_cents >= 0),
+      interest_cents INTEGER NOT NULL DEFAULT 0 CHECK (interest_cents >= 0),
+      paid_from TEXT NOT NULL DEFAULT 'bank',
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare(`INSERT OR IGNORE INTO payable_payments_rebuild
+      (id, payable_id, paid_on, amount_cents, interest_cents, paid_from, note, created_by, created_at)
+      SELECT id, payable_id, paid_on, amount_cents, COALESCE(interest_cents, 0), COALESCE(paid_from, 'bank'), note, created_by, created_at
+      FROM payable_payments`),
+    db.prepare("DROP TABLE payable_payments"),
+    db.prepare("ALTER TABLE payable_payments_rebuild RENAME TO payable_payments"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_payable_payments_payable ON payable_payments(payable_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_payable_payments_paid_on ON payable_payments(paid_on)"),
+    db.prepare("INSERT INTO schema_flags (key, done_at) VALUES (?, ?)").bind("payable_payments_allow_zero", new Date().toISOString()),
+  ]);
 }
 
 async function lockAllExpensesOnce(db: D1Database): Promise<void> {

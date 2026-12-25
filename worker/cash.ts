@@ -44,7 +44,7 @@ async function snapshot(db: D1Database) {
     .first<OpeningRow>();
   const from = opening?.opening_on ?? "0000-01-01";
 
-  const [movements, cashSpent, otherSpent, cashRevenue, bankRevenue, repaidPrincipal, allExpenses] = await Promise.all([
+  const [movements, cashSpent, otherSpent, cashRevenue, bankRevenue, repaidPrincipal, allExpenses, borrowedBank, borrowedCash, paidBank, paidCash] = await Promise.all([
     db.prepare(
       `SELECT id, moved_on, kind, amount_cents, note, COALESCE(locked, 0) AS locked
        FROM cash_movements
@@ -93,6 +93,26 @@ async function snapshot(db: D1Database) {
       .bind(from)
       .first<{ total: number }>(),
     db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM expenses").first<{ total: number }>(),
+    db.prepare(
+      "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM payables WHERE borrowed_on >= ? AND COALESCE(received_as, 'bank') != 'cash'",
+    )
+      .bind(from)
+      .first<{ total: number }>(),
+    db.prepare(
+      "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM payables WHERE borrowed_on >= ? AND received_as = 'cash'",
+    )
+      .bind(from)
+      .first<{ total: number }>(),
+    db.prepare(
+      "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM payable_payments WHERE paid_on >= ? AND COALESCE(paid_from, 'bank') != 'cash'",
+    )
+      .bind(from)
+      .first<{ total: number }>(),
+    db.prepare(
+      "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM payable_payments WHERE paid_on >= ? AND paid_from = 'cash'",
+    )
+      .bind(from)
+      .first<{ total: number }>(),
   ]);
 
   let withdrawnCents = 0;
@@ -118,9 +138,22 @@ async function snapshot(db: D1Database) {
   const openingBank = opening?.bank_cents ?? 0;
   const openingCash = opening?.cash_cents ?? 0;
 
-  const cashCents = openingCash + cashRevenueCents + withdrawnCents - depositedCents - cashSpentCents;
+  const borrowedBankCents = Number(borrowedBank?.total ?? 0);
+  const borrowedCashCents = Number(borrowedCash?.total ?? 0);
+  const paidBankCents = Number(paidBank?.total ?? 0);
+  const paidCashCents = Number(paidCash?.total ?? 0);
+
+  const cashCents =
+    openingCash + cashRevenueCents + borrowedCashCents + withdrawnCents - depositedCents - cashSpentCents - paidCashCents;
   const bankCents =
-    openingBank + bankRevenueCents + repaidCents - otherSpentCents - withdrawnCents + depositedCents;
+    openingBank +
+    bankRevenueCents +
+    repaidCents +
+    borrowedBankCents -
+    otherSpentCents -
+    withdrawnCents +
+    depositedCents -
+    paidBankCents;
 
   return {
     today: istToday(),

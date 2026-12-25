@@ -14,7 +14,9 @@ CREATE TABLE IF NOT EXISTS payable_payments (
   id TEXT PRIMARY KEY,
   payable_id TEXT NOT NULL REFERENCES payables(id) ON DELETE CASCADE,
   paid_on TEXT NOT NULL,
-  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_cents >= 0),
+  interest_cents INTEGER NOT NULL DEFAULT 0,
+  paid_from TEXT NOT NULL DEFAULT 'bank',
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL

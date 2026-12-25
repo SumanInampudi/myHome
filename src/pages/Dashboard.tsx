@@ -9,7 +9,7 @@ type ReceivablesSummary = {
 };
 
 type PayablesSummary = {
-  totalOweCents: number;
+  totalDueCents: number;
 };
 
 type CashSummary = {
@@ -51,7 +51,7 @@ export function Dashboard() {
   const bankCents = data.cash.bankCents;
   const cashCents = data.cash.cashCents;
   const owedCents = data.receivables.totalOwedCents;
-  const oweCents = data.payables.totalOweCents;
+  const oweCents = data.payables.totalDueCents;
   const expensesCents = data.cash.expensesCents;
   const onHand = bankCents + cashCents;
   const netCents = onHand + owedCents - oweCents;
