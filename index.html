@@ -6,15 +6,28 @@
     <meta name="theme-color" content="#0f141c" />
     <script>
       (function () {
-        var allowed = { flag: 1, teal: 1, midnight: 1, copper: 1, slate: 1, grove: 1 };
+        var colors = {
+          flag: "#0f141c",
+          harbor: "#07111f",
+          ember: "#160e0b",
+          orchid: "#140816",
+          glacier: "#061018",
+          brass: "#120e08",
+          signal: "#0a0a0a",
+          reef: "#041614"
+        };
+        var legacy = { teal: "harbor", midnight: "glacier", copper: "brass", slate: "orchid", grove: "flag" };
         var palette = "flag";
         try {
           var saved = localStorage.getItem("mypocket-theme");
-          if (saved && allowed[saved]) palette = saved;
+          if (saved && colors[saved]) palette = saved;
+          else if (saved && legacy[saved]) palette = legacy[saved];
         } catch (e) {}
         document.documentElement.dataset.theme = "dark";
         document.documentElement.dataset.palette = palette;
         document.documentElement.style.colorScheme = "dark";
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", colors[palette]);
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

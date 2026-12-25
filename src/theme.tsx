@@ -4,30 +4,43 @@ export const THEME_KEY = "mypocket-theme";
 
 export const PALETTES = [
   { id: "flag", name: "Current", note: "Saffron, white, and green", swatch: ["#ff9933", "#ffffff", "#138808"] },
-  { id: "teal", name: "Ink and teal", note: "Teal in, sand out", swatch: ["#0e1416", "#3ecfbf", "#e0b15a"] },
-  { id: "midnight", name: "Midnight", note: "Ice blue in, amber out", swatch: ["#10141c", "#7eb6ff", "#f0b45a"] },
-  { id: "copper", name: "Copper", note: "Sage in, copper out", swatch: ["#141210", "#8fbf9a", "#d4896a"] },
-  { id: "slate", name: "Slate", note: "Periwinkle in, coral out", swatch: ["#12151c", "#8ea2ff", "#f08a7a"] },
-  { id: "grove", name: "Grove", note: "Leaf in, clay out", swatch: ["#101612", "#6dbe7a", "#d08a62"] },
+  { id: "harbor", name: "Harbor", note: "Navy night, cyan charge", swatch: ["#07111f", "#2fd4f2", "#f0b45a"] },
+  { id: "ember", name: "Ember", note: "Warm black, amber light", swatch: ["#160e0b", "#ff9f1c", "#ff6b4a"] },
+  { id: "orchid", name: "Orchid", note: "Plum night, lilac charge", swatch: ["#140816", "#e0a6ff", "#ff7aa2"] },
+  { id: "glacier", name: "Glacier", note: "Ice blue on blue-black", swatch: ["#061018", "#7ee0ff", "#ff8d7a"] },
+  { id: "brass", name: "Brass", note: "Espresso and gold", swatch: ["#120e08", "#f0c14a", "#e08a4f"] },
+  { id: "signal", name: "Signal", note: "Black with electric lime", swatch: ["#0a0a0a", "#d4ff3f", "#ff5d73"] },
+  { id: "reef", name: "Reef", note: "Deep sea, aqua and coral", swatch: ["#041614", "#1ef0c0", "#ff6f61"] },
 ] as const;
 
 export type PaletteId = (typeof PALETTES)[number]["id"];
 
 const PALETTE_IDS = new Set<string>(PALETTES.map((palette) => palette.id));
 
+const LEGACY_PALETTES: Record<string, PaletteId> = {
+  teal: "harbor",
+  midnight: "glacier",
+  copper: "brass",
+  slate: "orchid",
+  grove: "flag",
+};
+
 const THEME_COLORS: Record<PaletteId, string> = {
   flag: "#0f141c",
-  teal: "#0e1416",
-  midnight: "#10141c",
-  copper: "#141210",
-  slate: "#12151c",
-  grove: "#101612",
+  harbor: "#07111f",
+  ember: "#160e0b",
+  orchid: "#140816",
+  glacier: "#061018",
+  brass: "#120e08",
+  signal: "#0a0a0a",
+  reef: "#041614",
 };
 
 export function readPalette(): PaletteId {
   try {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved && PALETTE_IDS.has(saved)) return saved as PaletteId;
+    if (saved && LEGACY_PALETTES[saved]) return LEGACY_PALETTES[saved];
   } catch {
     /* private mode */
   }
