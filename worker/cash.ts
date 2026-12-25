@@ -44,7 +44,7 @@ async function snapshot(db: D1Database) {
     .first<OpeningRow>();
   const from = opening?.opening_on ?? "0000-01-01";
 
-  const [movements, cashSpent, otherSpent, revenue, lent, repaidPrincipal, allExpenses] = await Promise.all([
+  const [movements, cashSpent, otherSpent, cashRevenue, bankRevenue, repaidPrincipal, allExpenses] = await Promise.all([
     db.prepare(
       `SELECT id, moved_on, kind, amount_cents, note, COALESCE(locked, 0) AS locked
        FROM cash_movements
@@ -71,10 +71,22 @@ async function snapshot(db: D1Database) {
     )
       .bind(from)
       .first<{ total: number }>(),
-    db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM revenues WHERE received_on >= ?")
+    db.prepare(
+      `SELECT COALESCE(SUM(r.amount_cents), 0) AS total
+       FROM revenues r
+       LEFT JOIN payment_methods pm ON pm.id = r.payment_method_id
+       WHERE r.received_on >= ?
+         AND lower(COALESCE(pm.name, '')) LIKE '%cash%'`,
+    )
       .bind(from)
       .first<{ total: number }>(),
-    db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM receivables WHERE lent_on >= ?")
+    db.prepare(
+      `SELECT COALESCE(SUM(r.amount_cents), 0) AS total
+       FROM revenues r
+       LEFT JOIN payment_methods pm ON pm.id = r.payment_method_id
+       WHERE r.received_on >= ?
+         AND lower(COALESCE(pm.name, '')) NOT LIKE '%cash%'`,
+    )
       .bind(from)
       .first<{ total: number }>(),
     db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM receivable_payments WHERE paid_on >= ?")
@@ -100,15 +112,15 @@ async function snapshot(db: D1Database) {
 
   const cashSpentCents = Number(cashSpent?.total ?? 0);
   const otherSpentCents = Number(otherSpent?.total ?? 0);
-  const revenueCents = Number(revenue?.total ?? 0);
-  const lentCents = Number(lent?.total ?? 0);
+  const cashRevenueCents = Number(cashRevenue?.total ?? 0);
+  const bankRevenueCents = Number(bankRevenue?.total ?? 0);
   const repaidCents = Number(repaidPrincipal?.total ?? 0);
   const openingBank = opening?.bank_cents ?? 0;
   const openingCash = opening?.cash_cents ?? 0;
 
-  const cashCents = openingCash + withdrawnCents - depositedCents - cashSpentCents;
+  const cashCents = openingCash + cashRevenueCents + withdrawnCents - depositedCents - cashSpentCents;
   const bankCents =
-    openingBank + revenueCents + repaidCents - lentCents - otherSpentCents - withdrawnCents + depositedCents;
+    openingBank + bankRevenueCents + repaidCents - otherSpentCents - withdrawnCents + depositedCents;
 
   return {
     today: istToday(),

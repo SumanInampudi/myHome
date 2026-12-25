@@ -228,8 +228,8 @@ export function registerReceivables(app: Hono<AppEnv>): void {
         ? `Interest from ${existing.person_name} · ${note}`
         : `Interest from ${existing.person_name}`;
       await c.env.DB.prepare(
-        `INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at, payment_method_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pm-bank')`,
       )
         .bind(crypto.randomUUID(), componentId, interest, paidOn, revNote.slice(0, 240), user.id, now)
         .run();

@@ -14,7 +14,7 @@ import { useFocusEntry } from "../useFocusEntry";
 import { useLoad } from "../useLoad";
 import { useStickyBannerOffset } from "../useStickyBanner";
 
-type RevenuePage = { entries: RevenueEntry[]; components: NamedOption[]; closedMonths: string[] };
+type RevenuePage = { entries: RevenueEntry[]; components: NamedOption[]; paymentMethods: NamedOption[]; closedMonths: string[] };
 
 export function Revenue() {
   const navigate = useNavigate();
@@ -23,6 +23,7 @@ export function Revenue() {
   const [receivedOn, setReceivedOn] = useState(todayISO);
   const [note, setNote] = useState("");
   const [componentId, setComponentId] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [formError, setFormError] = useState("");
@@ -41,7 +42,11 @@ export function Revenue() {
     if (!data.components.some((component) => component.id === componentId)) {
       setComponentId(data.components[0]?.id ?? "");
     }
-  }, [data, componentId]);
+    if (!data.paymentMethods.some((method) => method.id === paymentMethodId)) {
+      const bank = data.paymentMethods.find((method) => method.name.toLowerCase().includes("bank"));
+      setPaymentMethodId(bank?.id ?? data.paymentMethods[0]?.id ?? "");
+    }
+  }, [data, componentId, paymentMethodId]);
 
   const entries = data?.entries ?? [];
   const reviewCount = entries.filter((entry) => entry.needsReview).length;
@@ -142,6 +147,7 @@ export function Revenue() {
     setReceivedOn(entry.receivedOn);
     setNote(entry.note);
     setComponentId(entry.componentId);
+    setPaymentMethodId(entry.paymentMethodId ?? "");
     setFormError("");
   }
 
@@ -172,7 +178,7 @@ export function Revenue() {
     try {
       const saved = await api<RevenueEntry>(editingId ? `/api/revenues/${editingId}` : "/api/revenues", {
         method: editingId ? "PATCH" : "POST",
-        body: JSON.stringify({ amount, receivedOn, note, componentId }),
+        body: JSON.stringify({ amount, receivedOn, note, componentId, paymentMethodId }),
       });
       const launch = editingId ? null : amountRef.current?.getBoundingClientRect() ?? null;
       if (editingId) {
@@ -234,6 +240,16 @@ export function Revenue() {
             {data?.components.map((component) => (
               <option key={component.id} value={component.id}>
                 {component.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="exp-field exp-category">
+          <span>Received as</span>
+          <select required aria-label="Received as" value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.target.value)}>
+            {(data?.paymentMethods ?? []).map((method) => (
+              <option key={method.id} value={method.id}>
+                {method.name}
               </option>
             ))}
           </select>
@@ -332,7 +348,7 @@ export function Revenue() {
                   className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : "", editing === entry.id ? "editing" : ""].filter(Boolean).join(" ") || undefined}
                 >
                   <div className="day-item">
-                    <NoteName name={entry.componentName} note={entry.note} />
+                    <NoteName name={entry.componentName} note={[entry.paymentMethodName, entry.note].filter(Boolean).join("\n")} />
                     <strong className="amount-in">{money(entry.amountCents)}</strong>
                     <span className="day-tools">
                       <LockControl locked={entry.locked} pop={lockPopId === entry.id} onLock={entry.locked ? undefined : () => void lockRevenue(entry)} />

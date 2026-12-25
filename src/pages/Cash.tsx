@@ -107,7 +107,7 @@ export function Cash() {
     <div className="page">
       <PageHeader
         title="Cash"
-        lede="Withdrawals move money from the bank into your pocket. Spending cash is recorded as an expense with Cash as the payment."
+        lede="Cash in hand rises when revenue is received as Cash, or when you withdraw. It falls when you spend cash or deposit it back to the bank. Money friends owe you stays in Owed to me and does not reduce the bank."
         action={
           <div className="cash-head-actions">
             <Button onClick={beginOpening} aria-label="Set opening balances" title="Set opening balances">

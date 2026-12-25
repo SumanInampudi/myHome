@@ -67,6 +67,8 @@ export type Revenue = {
   note: string;
   componentId: string;
   componentName: string;
+  paymentMethodId: string | null;
+  paymentMethodName: string;
   enteredByName: string;
   createdAt: string;
   needsReview: boolean;
