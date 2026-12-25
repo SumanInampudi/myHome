@@ -35,7 +35,7 @@ export function Revenue() {
   const [lockPopId, setLockPopId] = useState<string | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const cueTimer = useRef<number | null>(null);
-  useTitle("Revenue · myHome");
+  useTitle("Revenue · My Pocket");
 
   useEffect(() => {
     if (!data) return;

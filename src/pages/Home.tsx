@@ -4,7 +4,7 @@ import { BrandLockup, useTitle } from "../components/ui";
 
 export function Home() {
   const { user, loading } = useAuth();
-  useTitle("myHome");
+  useTitle("My Pocket");
 
   return (
     <>
@@ -14,7 +14,7 @@ export function Home() {
           <div className="header-actions">
             {loading ? null : user ? (
               <Link className="btn primary" to="/books">
-                Open myHome
+                Open My Pocket
               </Link>
             ) : (
               <>
@@ -42,7 +42,7 @@ export function Home() {
               <div className="hero-actions">
                 {user ? (
                   <Link className="btn primary" to="/books">
-                    Open myHome
+                    Open My Pocket
                   </Link>
                 ) : (
                   <>
@@ -76,7 +76,7 @@ export function Home() {
         </div>
       </main>
       <footer className="site-footer">
-        <div className="wrap">myHome · personal expenses &amp; revenue</div>
+        <div className="wrap">My Pocket · personal expenses &amp; revenue</div>
       </footer>
     </>
   );

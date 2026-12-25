@@ -38,7 +38,7 @@ export function Bills() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
-  useTitle("Bills · myHome");
+  useTitle("Bills · My Pocket");
 
   const bills = [...(data?.bills ?? [])].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.dueOn.localeCompare(b.dueOn));
   const dueTotal = bills.filter((bill) => bill.status !== "paid" && bill.status !== "paused").reduce((sum, bill) => sum + bill.amountCents, 0);

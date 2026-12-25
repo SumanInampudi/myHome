@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
+import { formatDateShort, todayISO } from "../format";
 import { Icon } from "./ui";
 import type { IconName } from "./ui/Icon";
 
@@ -45,10 +46,16 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="app-shell phone-shell">
       <header className="top-banner">
         <div className="banner-row phone-top">
-          <NavLink to="/books" end className="banner-brand" aria-label="myHome overview">
-            <span className="tricolor-bar" aria-hidden="true" />
-            <span>myHome</span>
+          <NavLink to="/books" end className="banner-brand" aria-label="My Pocket overview">
+            <span className="pocket-mark" aria-hidden="true">
+              <Icon name="pocket" />
+            </span>
+            <span className="banner-brand-text">
+              <b>My Pocket</b>
+              <small>Home books</small>
+            </span>
           </NavLink>
+          <time className="header-date" dateTime={todayISO()}>{formatDateShort(todayISO())}</time>
         </div>
       </header>
       <div className="app-main">{children}</div>

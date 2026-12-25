@@ -76,7 +76,7 @@ export function Payables() {
   const [payNote, setPayNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  useTitle("I owe · myHome");
+  useTitle("I owe · My Pocket");
 
   const entries = data?.entries ?? [];
   const visible = useMemo(() => {

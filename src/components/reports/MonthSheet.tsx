@@ -60,7 +60,7 @@ export function MonthSheet() {
 
   return (
     <section className="panel month-sheet" id="month-sheet">
-      <p className="print-only">myHome</p>
+      <p className="print-only">My Pocket</p>
       <div className="panel-head">
         <h2>
           Month sheet

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import mark from "../../brand/archive/logo-icon.svg";
 import { api, upload, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { categoryIcon } from "../categoryIcon";
@@ -50,7 +49,7 @@ export function SiteMode() {
   const amountRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const newTypeRef = useRef<HTMLInputElement>(null);
-  useTitle("Quick add · myHome");
+  useTitle("Quick add · My Pocket");
 
   const today = todayISO();
   const isToday = spentOn === today;
@@ -237,8 +236,8 @@ export function SiteMode() {
     <div className="site-mode">
       <header className="site-top">
         <span className="site-brand">
-          <img src={mark} alt="" />
-          myHome
+          <Icon name="pocket" />
+          My Pocket
         </span>
         <span className="site-user">{user?.name}</span>
         <Link to="/books" className="site-back" aria-label="Back to books" title="Back to books">

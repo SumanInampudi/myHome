@@ -13,7 +13,7 @@ export function RevenueComponents() {
   const [editing, setEditing] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  useTitle("Revenue components · myHome");
+  useTitle("Revenue components · My Pocket");
 
   const components = data?.components ?? [];
   const editingRow = components.find((component) => component.id === editing);

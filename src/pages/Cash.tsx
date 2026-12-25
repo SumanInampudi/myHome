@@ -37,7 +37,7 @@ export function Cash() {
   const [openingCash, setOpeningCash] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  useTitle("Cash · myHome");
+  useTitle("Cash · My Pocket");
 
   function beginMove(next: "withdraw" | "deposit", entry?: Movement) {
     setEditing(entry ?? null);

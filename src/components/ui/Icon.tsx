@@ -35,6 +35,7 @@ const paths: Record<string, string> = {
   water: "M12 3c4 5.5 6.5 8 6.5 11.2A6.5 6.5 0 1 1 5.5 14.2C5.5 11 8 8.5 12 3z",
   tag: "M3 12V5h7l11 11-7 7L3 12zM7.5 8.5h.01",
   home: "M4 11 12 4l8 7v9h-6v-6H10v6H4z",
+  pocket: "M7 3h10v3H7zM5 6h14v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6zM9 12h6",
   chart: "M4 19V5M4 19h16M8 16v-6M12 16V8M16 16v-3",
 };
 

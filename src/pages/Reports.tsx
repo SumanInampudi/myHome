@@ -55,7 +55,7 @@ export function Reports() {
   const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
   const expenses = useLoad(() => api<{ entries: Expense[] }>("/api/expenses"));
   const revenues = useLoad(() => api<{ entries: Revenue[] }>("/api/revenues"));
-  useTitle("Reports · myHome");
+  useTitle("Reports · My Pocket");
 
   const outDated = useMemo(() => {
     return (expenses.data?.entries ?? [])

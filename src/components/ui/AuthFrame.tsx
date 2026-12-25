@@ -6,7 +6,7 @@ import { Panel } from "./Panel";
 export function AuthFrame({ title, lede, children, footer }: { title: string; lede: string; children: ReactNode; footer: ReactNode }) {
   return (
     <main className="auth-screen">
-      <Link to="/" className="auth-logo" aria-label="myHome">
+      <Link to="/" className="auth-logo" aria-label="My Pocket">
         <BrandLockup />
       </Link>
       <div className="auth-card">

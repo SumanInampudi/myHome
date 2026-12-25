@@ -40,7 +40,7 @@ export function Assets() {
   const [expenseId, setExpenseId] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  useTitle("Assets · myHome");
+  useTitle("Assets · My Pocket");
 
   function reset() {
     setEditing(null);

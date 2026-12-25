@@ -3699,7 +3699,8 @@ table.ledger tr.locked td {
 }
 .site-top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .site-brand { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 800; }
-.site-brand img { width: 28px; height: 28px; }
+.site-brand img,
+.site-brand .icon { width: 22px; height: 22px; }
 .site-user { color: #333; font-weight: 600; font-size: 14px; }
 .site-back {
   display: inline-flex;
@@ -6487,3 +6488,208 @@ b.owed {
     gap: 18px;
   }
 }
+
+.pocket-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: #0f141c;
+  background: linear-gradient(160deg, #ff9933 0%, #f0c14a 46%, #2eb84d 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  flex-shrink: 0;
+}
+
+.pocket-mark .icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.1;
+}
+
+.banner-brand-text {
+  display: grid;
+  line-height: 1.05;
+}
+
+.banner-brand-text b {
+  font-size: 18px;
+  font-weight: 750;
+}
+
+.banner-brand-text small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.header-date {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.brand-lockup .pocket-mark {
+  width: 38px;
+  height: 38px;
+}
+
+.worth-card {
+  display: grid;
+  gap: 16px;
+  padding: 18px 16px 16px;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(255, 153, 51, 0.12), transparent 46%),
+    radial-gradient(90% 70% at 100% 0%, rgba(46, 184, 77, 0.12), transparent 42%),
+    var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+}
+
+.worth-hero {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+  padding: 6px 8px 2px;
+}
+
+.worth-hero span,
+.worth-kicker,
+.scale-side span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.worth-hero strong {
+  font-size: 34px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.worth-hero small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.worth-block {
+  display: grid;
+  gap: 8px;
+}
+
+.worth-bar {
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+
+.worth-bar i {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+}
+
+.worth-bar i.in { background: var(--lime); }
+.worth-bar i.cash { background: var(--saffron); }
+.worth-bar i.owed { background: var(--navy); }
+.worth-bar i.out { background: #f09890; }
+
+.worth-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px;
+  background: rgba(15, 20, 28, 0.55);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.worth-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.worth-row strong {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.worth-row strong.owed { color: var(--navy); }
+
+.worth-scale {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+  padding: 14px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(15, 20, 28, 0.45);
+}
+
+.scale-side {
+  display: grid;
+  gap: 4px;
+}
+
+.scale-side.end { text-align: right; }
+
+.scale-side strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.scale-rig {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-height: 78px;
+}
+
+.scale-beam {
+  position: relative;
+  width: 78px;
+  height: 8px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--lime), #d7dee8 50%, #f09890);
+  transform-origin: center center;
+  transition: transform 0.45s ease;
+}
+
+.scale-beam i {
+  position: absolute;
+  top: 8px;
+  width: 18px;
+  height: 12px;
+  border: 2px solid #d7dee8;
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+}
+
+.scale-beam i:first-child { left: 2px; }
+.scale-beam i:last-child { right: 2px; }
+
+.scale-stand {
+  width: 3px;
+  height: 22px;
+  border-radius: 999px;
+  background: #d7dee8;
+}
+
+.expense-row { margin-top: 2px; }

@@ -24,8 +24,10 @@ type OverviewData = {
   payables: PayablesSummary;
 };
 
-const R = 76;
-const CIRC = 2 * Math.PI * R;
+function share(value: number, total: number): number {
+  if (total <= 0 || value <= 0) return 0;
+  return (value / total) * 100;
+}
 
 export function Dashboard() {
   const { data, error, loading, reload } = useLoad<OverviewData>(async () => {
@@ -36,7 +38,7 @@ export function Dashboard() {
     ]);
     return { cash, receivables, payables };
   });
-  useTitle("Overview · myHome");
+  useTitle("Overview · My Pocket");
 
   if (loading) return <Boot inline label="Loading…" />;
   if (error || !data) {
@@ -53,23 +55,12 @@ export function Dashboard() {
   const owedCents = data.receivables.totalOwedCents;
   const oweCents = data.payables.totalDueCents;
   const expensesCents = data.cash.expensesCents;
-  const onHand = bankCents + cashCents;
-  const netCents = onHand + owedCents - oweCents;
-
-  const bankSlice = Math.max(bankCents, 0);
-  const cashSlice = Math.max(cashCents, 0);
-  const total = bankSlice + cashSlice + owedCents + expensesCents;
-
-  const segments = total > 0
-    ? [
-        { key: "bank", value: bankSlice, cls: "in" },
-        { key: "cash", value: cashSlice, cls: "cash" },
-        { key: "owed", value: owedCents, cls: "owed" },
-        { key: "expenses", value: expensesCents, cls: "out" },
-      ].filter((s) => s.value > 0)
-    : [];
-
-  let offset = 0;
+  const bankHeld = Math.max(bankCents, 0);
+  const cashHeld = Math.max(cashCents, 0);
+  const haveCents = bankHeld + cashHeld + owedCents;
+  const scaleMax = Math.max(haveCents, oweCents, 1);
+  const tilt = Math.max(-10, Math.min(10, ((oweCents - haveCents) / scaleMax) * 10));
+  const netCents = bankCents + cashCents + owedCents - oweCents;
 
   return (
     <div className="page overview-page">
@@ -77,65 +68,67 @@ export function Dashboard() {
         <h1>Overview</h1>
       </header>
 
-      <section className="donut-card" aria-label="Financial overview">
-        <div className="donut-wrap">
-          <svg className="donut-svg" viewBox="0 0 200 200" role="img" aria-label="Bank, cash, owed amount, and expenses">
-            <circle className="donut-track" cx="100" cy="100" r={R} />
-            {segments.map((seg) => {
-              const len = (seg.value / total) * CIRC;
-              const startAngle = -90 + (offset / total) * 360;
-              offset += seg.value;
-              return (
-                <circle
-                  key={seg.key}
-                  className={`donut-arc ${seg.cls}`}
-                  cx="100"
-                  cy="100"
-                  r={R}
-                  strokeDasharray={`${len} ${CIRC}`}
-                  transform={`rotate(${startAngle} 100 100)`}
-                />
-              );
-            })}
-          </svg>
-          <div className="donut-center">
-            <span>Net</span>
-            <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
+      <section className="worth-card" aria-label="Financial overview">
+        <div className="worth-hero">
+          <span>Net</span>
+          <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
+          <small>Bank + Cash + Owed to me − I owe</small>
+        </div>
+
+        <div className="worth-block">
+          <p className="worth-kicker">What you have</p>
+          <div className="worth-bar" aria-hidden="true">
+            {bankHeld > 0 ? <i className="in" style={{ width: `${share(bankHeld, haveCents)}%` }} /> : null}
+            {cashHeld > 0 ? <i className="cash" style={{ width: `${share(cashHeld, haveCents)}%` }} /> : null}
+            {owedCents > 0 ? <i className="owed" style={{ width: `${share(owedCents, haveCents)}%` }} /> : null}
+          </div>
+          <Link to="/books/cash" className="worth-row">
+            <span><i className="fin-dot in" /> Bank</span>
+            <strong className={bankCents < 0 ? "out" : "in"}>{money(bankCents)}</strong>
+          </Link>
+          <Link to="/books/cash" className="worth-row">
+            <span><i className="fin-dot cash" /> Cash</span>
+            <strong className={cashCents < 0 ? "out" : undefined}>{money(cashCents)}</strong>
+          </Link>
+          <Link to="/books/receivables" className="worth-row">
+            <span><i className="fin-dot owed" /> Owed to me</span>
+            <strong className="owed">{money(owedCents)}</strong>
+          </Link>
+        </div>
+
+        <div className="worth-block">
+          <p className="worth-kicker">What you owe</p>
+          <div className="worth-bar owe-track" aria-hidden="true">
+            {oweCents > 0 ? <i className="out" style={{ width: `${share(oweCents, scaleMax)}%` }} /> : null}
+          </div>
+          <Link to="/books/payables" className="worth-row">
+            <span><i className="fin-dot out" /> I owe</span>
+            <strong className="out">{money(oweCents)}</strong>
+          </Link>
+        </div>
+
+        <div className="worth-scale" aria-label="Balance scale">
+          <div className="scale-side">
+            <span>With you</span>
+            <strong className="in">{money(haveCents)}</strong>
+          </div>
+          <div className="scale-rig">
+            <div className="scale-beam" style={{ transform: `rotate(${tilt}deg)` }}>
+              <i />
+              <i />
+            </div>
+            <div className="scale-stand" />
+          </div>
+          <div className="scale-side end">
+            <span>I owe</span>
+            <strong className="out">{money(oweCents)}</strong>
           </div>
         </div>
 
-        <div className="donut-stats">
-          <Link to="/books/cash" className="donut-stat">
-            <span className="donut-stat-label">
-              <i className="fin-dot in" /> Bank
-            </span>
-            <strong className={bankCents < 0 ? "out" : "in"}>{money(bankCents)}</strong>
-          </Link>
-          <Link to="/books/cash" className="donut-stat">
-            <span className="donut-stat-label">
-              <i className="fin-dot cash" /> Cash
-            </span>
-            <strong className={cashCents < 0 ? "out" : undefined}>{money(cashCents)}</strong>
-          </Link>
-          <Link to="/books/receivables" className="donut-stat">
-            <span className="donut-stat-label">
-              <i className="fin-dot owed" /> Owed to me
-            </span>
-            <strong className="owed">{money(owedCents)}</strong>
-          </Link>
-          <Link to="/books/payables" className="donut-stat">
-            <span className="donut-stat-label">
-              <i className="fin-dot out" /> I owe
-            </span>
-            <strong className="out">{money(oweCents)}</strong>
-          </Link>
-          <Link to="/books/expenses" className="donut-stat">
-            <span className="donut-stat-label">
-              <i className="fin-dot out" /> Expenses
-            </span>
-            <strong className="out">{money(expensesCents)}</strong>
-          </Link>
-        </div>
+        <Link to="/books/expenses" className="worth-row expense-row">
+          <span><i className="fin-dot out" /> Expenses</span>
+          <strong className="out">{money(expensesCents)}</strong>
+        </Link>
       </section>
     </div>
   );

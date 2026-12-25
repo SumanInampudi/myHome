@@ -14,9 +14,9 @@ export function Register() {
   const [signupCode, setSignupCode] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  useTitle("Create account · myHome");
+  useTitle("Create account · My Pocket");
 
-  if (loading) return <p className="boot">Loading myHome…</p>;
+  if (loading) return <p className="boot">Loading My Pocket…</p>;
   if (user) return <Navigate to="/books" replace />;
 
   async function onSubmit(event: FormEvent) {

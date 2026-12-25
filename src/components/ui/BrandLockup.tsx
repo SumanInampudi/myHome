@@ -1,8 +1,12 @@
+import { Icon } from "./Icon";
+
 export function BrandLockup() {
   return (
     <span className="brand-lockup">
-      <span className="tricolor-bar" aria-hidden="true" />
-      <span>myHome</span>
+      <span className="pocket-mark" aria-hidden="true">
+        <Icon name="pocket" />
+      </span>
+      <span>My Pocket</span>
     </span>
   );
 }

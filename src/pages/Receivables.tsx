@@ -100,7 +100,7 @@ export function Receivables() {
   const [paySaving, setPaySaving] = useState(false);
   const [payError, setPayError] = useState("");
 
-  useTitle("Owed to me · myHome");
+  useTitle("Owed to me · My Pocket");
 
   const entries = data?.entries ?? [];
   const today = data?.today ?? todayISO();
