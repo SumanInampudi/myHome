@@ -258,127 +258,136 @@ export function SiteMode() {
             </button>
           </p>
         ) : null}
-        <div className="site-amount-pay">
-          <label className="site-field site-amount-field">
-            <span>Amount ₹</span>
-            <RupeeInput ref={amountRef} required className="" value={amount} onChange={setAmount} />
-          </label>
-          <div className="site-pay-pick">
+        <section className="site-card" aria-label="Money">
+          <h2>Money</h2>
+          <div className="site-amount-pay">
+            <label className="site-field site-amount-field">
+              <span>Amount ₹</span>
+              <RupeeInput ref={amountRef} required className="" value={amount} onChange={setAmount} />
+            </label>
+            <div className="site-pay-pick">
+              <span className="site-chip-label">
+                Payment <i aria-hidden="true">*</i>
+              </span>
+              {paymentMethods.length === 0 ? (
+                <p className="site-file">No payment methods yet. Add one from Expenses.</p>
+              ) : (
+                <div className="site-type-chips site-pay-chips" role="group" aria-label="Payment method">
+                  {paymentMethods.map((method) => {
+                    const icon = paymentIcon(method.name);
+                    return (
+                      <button
+                        key={method.id}
+                        type="button"
+                        className={paymentMethodId === method.id ? "on" : undefined}
+                        aria-pressed={paymentMethodId === method.id}
+                        aria-label={method.name}
+                        title={method.name}
+                        onClick={() => setPaymentMethodId(method.id)}
+                      >
+                        {icon ? <Icon name={icon} /> : null}
+                        <small>{paymentShort(method.name)}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+        <section className="site-card" aria-label="Spend">
+          <h2>Spend</h2>
+          <div className="site-type-pick">
             <span className="site-chip-label">
-              Payment <i aria-hidden="true">*</i>
+              Type <i aria-hidden="true">*</i>
             </span>
-            {paymentMethods.length === 0 ? (
-              <p className="site-file">No payment methods yet. Add one from Expenses.</p>
-            ) : (
-              <div className="site-type-chips site-pay-chips" role="group" aria-label="Payment method">
-                {paymentMethods.map((method) => {
-                  const icon = paymentIcon(method.name);
-                  return (
-                    <button
-                      key={method.id}
-                      type="button"
-                      className={paymentMethodId === method.id ? "on" : undefined}
-                      aria-pressed={paymentMethodId === method.id}
-                      aria-label={method.name}
-                      title={method.name}
-                      onClick={() => setPaymentMethodId(method.id)}
-                    >
-                      {icon ? <Icon name={icon} /> : null}
-                      <small>{paymentShort(method.name)}</small>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="site-type-pick">
-          <span className="site-chip-label">
-            Type <i aria-hidden="true">*</i>
-          </span>
-          <div className="site-type-chips" role="group" aria-label="Expense type">
-            {typeChips.map((category) => (
+            <div className="site-type-chips" role="group" aria-label="Expense type">
+              {typeChips.map((category) => (
+                <button
+                  key={category.id}
+                  type="button"
+                  className={categoryId === category.id ? "on" : undefined}
+                  aria-pressed={categoryId === category.id}
+                  onClick={() => setCategoryId(category.id)}
+                >
+                  <Icon name={categoryIcon(category.name)} />
+                  {category.name}
+                </button>
+              ))}
+              {!showAllTypes && hiddenTypeCount > 0 ? (
+                <button type="button" className="more" onClick={() => setShowAllTypes(true)}>
+                  More
+                </button>
+              ) : null}
+              {showAllTypes && hiddenTypeCount > 0 ? (
+                <button type="button" className="more" onClick={() => setShowAllTypes(false)}>
+                  Less
+                </button>
+              ) : null}
               <button
-                key={category.id}
                 type="button"
-                className={categoryId === category.id ? "on" : undefined}
-                aria-pressed={categoryId === category.id}
-                onClick={() => setCategoryId(category.id)}
-              >
-                <Icon name={categoryIcon(category.name)} />
-                {category.name}
-              </button>
-            ))}
-            {!showAllTypes && hiddenTypeCount > 0 ? (
-              <button type="button" className="more" onClick={() => setShowAllTypes(true)}>
-                More
-              </button>
-            ) : null}
-            {showAllTypes && hiddenTypeCount > 0 ? (
-              <button type="button" className="more" onClick={() => setShowAllTypes(false)}>
-                Less
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="more"
-              aria-expanded={newTypeOpen}
-              onClick={() => {
-                setNewTypeOpen((open) => !open);
-                setNewTypeName("");
-              }}
-            >
-              + New
-            </button>
-          </div>
-          {newTypeOpen ? (
-            <div className="site-new-type">
-              <input
-                ref={newTypeRef}
-                maxLength={80}
-                placeholder="e.g. Sand"
-                value={newTypeName}
-                disabled={creatingType}
-                aria-label="New type name"
-                onChange={(event) => setNewTypeName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void createType();
-                  }
+                className="more"
+                aria-expanded={newTypeOpen}
+                onClick={() => {
+                  setNewTypeOpen((open) => !open);
+                  setNewTypeName("");
                 }}
-              />
-              <button className="site-btn ghost" type="button" disabled={creatingType} onClick={() => void createType()}>
-                {creatingType ? "…" : "Add"}
+              >
+                + New
               </button>
             </div>
-          ) : null}
-        </div>
-        <div className="site-field">
-          <span>Date</span>
-          <IndianDateInput required label="Date" value={spentOn} onChange={setSpentOn} />
-        </div>
-        <label className="site-field">
-          <span>Note</span>
-          <input maxLength={400} placeholder="What was it for?" value={note} onChange={(event) => setNote(event.target.value)} />
-        </label>
-        <div className="site-receipt">
-          <label className="site-btn ghost">
-            Take photo
-            <input key={`cam-${fileKey}`} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            {newTypeOpen ? (
+              <div className="site-new-type">
+                <input
+                  ref={newTypeRef}
+                  maxLength={80}
+                  placeholder="e.g. Sand"
+                  value={newTypeName}
+                  disabled={creatingType}
+                  aria-label="New type name"
+                  onChange={(event) => setNewTypeName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void createType();
+                    }
+                  }}
+                />
+                <button className="site-btn ghost" type="button" disabled={creatingType} onClick={() => void createType()}>
+                  {creatingType ? "…" : "Add"}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </section>
+        <section className="site-card" aria-label="Details">
+          <h2>Details</h2>
+          <div className="site-field">
+            <span>Date</span>
+            <IndianDateInput required label="Date" value={spentOn} onChange={setSpentOn} />
+          </div>
+          <label className="site-field">
+            <span>Note</span>
+            <input maxLength={400} placeholder="What was it for?" value={note} onChange={(event) => setNote(event.target.value)} />
           </label>
-          <label className="site-btn ghost">
-            Choose file
-            <input key={`file-${fileKey}`} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-          </label>
-          {file ? (
-            <span className="site-file">{file.name}</span>
-          ) : editing?.receiptName ? (
-            <span className="site-file">{editing.receiptName}</span>
-          ) : (
-            <span className="site-file">No receipt yet</span>
-          )}
-        </div>
+          <div className="site-receipt">
+            <label className="site-btn ghost">
+              Take photo
+              <input key={`cam-${fileKey}`} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            </label>
+            <label className="site-btn ghost">
+              Choose file
+              <input key={`file-${fileKey}`} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            </label>
+            {file ? (
+              <span className="site-file">{file.name}</span>
+            ) : editing?.receiptName ? (
+              <span className="site-file">{editing.receiptName}</span>
+            ) : (
+              <span className="site-file">No receipt yet</span>
+            )}
+          </div>
+        </section>
         {formError ? <p className="site-alert">{formError}</p> : null}
         {saved ? <p className="site-saved">{saved}</p> : null}
         <button
@@ -390,7 +399,7 @@ export function SiteMode() {
           {saving ? "Saving…" : "Save"}
         </button>
       </form>
-      <section className="site-lines">
+      <section className="site-lines site-card">
         <h2>{isToday ? "Today's lines" : `${formatDateLong(spentOn)} lines`}</h2>
         <ul>
           <li className="site-total-row">

@@ -3724,6 +3724,25 @@ table.ledger tr.locked td {
   height: 16px;
 }
 .site-form { display: grid; gap: 12px; margin-top: 8px; }
+
+.site-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel-2);
+}
+
+.site-card h2 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .site-amount-pay {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -3966,8 +3985,9 @@ table.ledger tr.locked td {
   width: 16px;
   height: 16px;
 }
-.site-lines { margin-top: 18px; }
-.site-lines h2 { font-size: 17px; margin-bottom: 6px; }
+.site-lines { margin-top: 12px; }
+.site-lines h2 { font-size: 12px; margin: 0; }
+.site-lines.site-card li:first-child { border-top: 0; }
 .site-lines ul { list-style: none; margin: 0; padding: 0; }
 .site-lines li { border-top: 1px solid #ddd; }
 .site-lines li.flash { background: #e7f3dc; }
@@ -5256,6 +5276,7 @@ tr.bill-paused td { color: var(--muted); }
 @media (max-width: 720px) {
   .theme-toggle-label { display: none; }
   .theme-toggle { padding: 8px; }
+  .site-amount-pay { grid-template-columns: 1fr; }
 }
 
 /* Dark mode surface pass for remaining light hardcodes */
@@ -5280,9 +5301,14 @@ html[data-theme="dark"] .site-mode {
 }
 
 html[data-theme="dark"] .site-form {
-  background: var(--panel);
+  background: transparent;
   color: var(--ink);
-  border-color: var(--lime-line);
+  border-color: transparent;
+}
+
+html[data-theme="dark"] .site-card {
+  background: var(--panel-2);
+  border-color: var(--line);
 }
 
 html[data-theme="dark"] .site-field > span i {
