@@ -1,17 +1,20 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { Icon } from "./ui";
 import type { IconName } from "./ui/Icon";
 
 const tabs: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/books", label: "Home", icon: "home", end: true },
-  { to: "/books/expenses", label: "Spend", icon: "cash" },
+  { to: "/books/site", label: "Site Mode", icon: "power" },
   { to: "/books/revenue", label: "Income", icon: "bank" },
   { to: "/books/receivables", label: "Owed", icon: "labour" },
 ];
 
 const menuLinks: { to: string; label: string; icon: IconName }[] = [
+  { to: "/books/site", label: "Site Mode", icon: "power" },
+  { to: "/books/expenses", label: "Expenses", icon: "cash" },
+  { to: "/books/payables", label: "I owe", icon: "flag" },
   { to: "/books/cash", label: "Cash", icon: "cash" },
   { to: "/books/reports", label: "Reports", icon: "chart" },
   { to: "/books/review", label: "Review", icon: "flag" },
@@ -46,9 +49,6 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="tricolor-bar" aria-hidden="true" />
             <span>myHome</span>
           </NavLink>
-          <Link className="site-jump-icon" to="/books/site" aria-label="Quick add" title="Quick add">
-            <Icon name="power" />
-          </Link>
         </div>
       </header>
       <div className="app-main">{children}</div>

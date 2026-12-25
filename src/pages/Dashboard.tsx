@@ -8,6 +8,10 @@ type ReceivablesSummary = {
   totalOwedCents: number;
 };
 
+type PayablesSummary = {
+  totalOweCents: number;
+};
+
 type CashSummary = {
   cashCents: number;
   bankCents: number;
@@ -17,6 +21,7 @@ type CashSummary = {
 type OverviewData = {
   cash: CashSummary;
   receivables: ReceivablesSummary;
+  payables: PayablesSummary;
 };
 
 const R = 76;
@@ -24,11 +29,12 @@ const CIRC = 2 * Math.PI * R;
 
 export function Dashboard() {
   const { data, error, loading, reload } = useLoad<OverviewData>(async () => {
-    const [cash, receivables] = await Promise.all([
+    const [cash, receivables, payables] = await Promise.all([
       api<CashSummary>("/api/cash"),
       api<ReceivablesSummary>("/api/receivables"),
+      api<PayablesSummary>("/api/payables"),
     ]);
-    return { cash, receivables };
+    return { cash, receivables, payables };
   });
   useTitle("Overview · myHome");
 
@@ -45,8 +51,10 @@ export function Dashboard() {
   const bankCents = data.cash.bankCents;
   const cashCents = data.cash.cashCents;
   const owedCents = data.receivables.totalOwedCents;
+  const oweCents = data.payables.totalOweCents;
   const expensesCents = data.cash.expensesCents;
   const onHand = bankCents + cashCents;
+  const netCents = onHand + owedCents - oweCents;
 
   const bankSlice = Math.max(bankCents, 0);
   const cashSlice = Math.max(cashCents, 0);
@@ -91,8 +99,8 @@ export function Dashboard() {
             })}
           </svg>
           <div className="donut-center">
-            <span>On hand</span>
-            <strong className={onHand < 0 ? "out" : "in"}>{money(onHand)}</strong>
+            <span>Net</span>
+            <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
           </div>
         </div>
 
@@ -111,9 +119,15 @@ export function Dashboard() {
           </Link>
           <Link to="/books/receivables" className="donut-stat">
             <span className="donut-stat-label">
-              <i className="fin-dot owed" /> Owed amount
+              <i className="fin-dot owed" /> Owed to me
             </span>
             <strong className="owed">{money(owedCents)}</strong>
+          </Link>
+          <Link to="/books/payables" className="donut-stat">
+            <span className="donut-stat-label">
+              <i className="fin-dot out" /> I owe
+            </span>
+            <strong className="out">{money(oweCents)}</strong>
           </Link>
           <Link to="/books/expenses" className="donut-stat">
             <span className="donut-stat-label">

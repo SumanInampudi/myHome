@@ -12,6 +12,7 @@ const Expenses = lazy(() => import("./pages/Expenses").then((module) => ({ defau
 const Revenue = lazy(() => import("./pages/Revenue").then((module) => ({ default: module.Revenue })));
 const Receivables = lazy(() => import("./pages/Receivables").then((module) => ({ default: module.Receivables })));
 const Cash = lazy(() => import("./pages/Cash").then((module) => ({ default: module.Cash })));
+const Payables = lazy(() => import("./pages/Payables").then((module) => ({ default: module.Payables })));
 const RevenueComponents = lazy(() => import("./pages/RevenueComponents").then((module) => ({ default: module.RevenueComponents })));
 const Reports = lazy(() => import("./pages/Reports").then((module) => ({ default: module.Reports })));
 const Password = lazy(() => import("./pages/Password").then((module) => ({ default: module.Password })));
@@ -36,6 +37,7 @@ export function App() {
           <Route path="/books/revenue" element={<Revenue />} />
           <Route path="/books/receivables" element={<Receivables />} />
           <Route path="/books/cash" element={<Cash />} />
+          <Route path="/books/payables" element={<Payables />} />
           <Route path="/books/revenue-components" element={<RevenueComponents />} />
           <Route path="/books/reports" element={<Reports />} />
           <Route path="/books/password" element={<Password />} />

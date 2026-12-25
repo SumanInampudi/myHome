@@ -23,6 +23,7 @@ import receivableLockSql from "../migrations/0021_receivable_lock.sql?raw";
 import receivableRateSql from "../migrations/0022_receivable_rate.sql?raw";
 import cashSql from "../migrations/0023_cash_pocket.sql?raw";
 import revenuePaymentSql from "../migrations/0024_revenue_payment.sql?raw";
+import payablesSql from "../migrations/0025_payables.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
@@ -32,6 +33,7 @@ import { mondayOf } from "./pure";
 import { billsNeedingAction, chargingStats, registerStation } from "./station";
 import { registerReceivables } from "./receivables";
 import { registerCash } from "./cash";
+import { registerPayables } from "./payables";
 import {
   attentionItems,
   buildMonthSheet,
@@ -114,6 +116,7 @@ function ensureDb(db: D1Database): Promise<void> {
       .then(() => applyScript(db, receivableRateSql))
       .then(() => applyScript(db, cashSql))
       .then(() => applyScript(db, revenuePaymentSql))
+      .then(() => applyScript(db, payablesSql))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
         ready = undefined;
@@ -854,6 +857,7 @@ registerMoney(app);
 registerStation(app);
 registerReceivables(app);
 registerCash(app);
+registerPayables(app);
 
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 
