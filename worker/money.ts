@@ -5,12 +5,12 @@ import { InputError } from "./errors";
 import { closedMonthList, partnerShares } from "./months";
 import { bookValue, settleUp } from "./pure";
 import { istToday } from "./reports";
-import type { AppEnv } from "./types";
+import type { AppEnv, BookDb } from "./types";
 import { day, jsonObject, moneyCents, noteOf, requiredId } from "./validate";
 
 type MoneyRow = { name: string; total_cents: number };
 
-async function partyNames(db: D1Database): Promise<{ investors: { name: string; totalCents: number }[]; names: string[] }> {
+async function partyNames(db: BookDb): Promise<{ investors: { name: string; totalCents: number }[]; names: string[] }> {
   const [investors, users] = await Promise.all([
     db
       .prepare("SELECT investor_name AS name, SUM(amount_cents) AS total_cents FROM investments GROUP BY investor_name ORDER BY total_cents DESC, investor_name")
@@ -22,7 +22,7 @@ async function partyNames(db: D1Database): Promise<{ investors: { name: string; 
   return { investors: rows, names };
 }
 
-export async function settleSnapshot(db: D1Database) {
+export async function settleSnapshot(db: BookDb) {
   const [parties, totals, history] = await Promise.all([
     partyNames(db),
     db
@@ -77,7 +77,7 @@ type ShareRow = {
   paid_on: string | null;
 };
 
-export async function capitalCalls(db: D1Database) {
+export async function capitalCalls(db: BookDb) {
   const [calls, shares] = await Promise.all([
     db.prepare("SELECT id, title, due_on, note, created_by_name, created_at FROM capital_calls ORDER BY due_on DESC, created_at DESC").all<{
       id: string;
@@ -117,7 +117,7 @@ export async function capitalCalls(db: D1Database) {
   });
 }
 
-export async function capitalOwed(db: D1Database) {
+export async function capitalOwed(db: BookDb) {
   const { results } = await db
     .prepare(
       `SELECT k.id AS call_id, k.title, k.due_on, s.partner_name, s.amount_cents
@@ -160,7 +160,7 @@ function assetJson(row: AssetRow, today: string) {
   };
 }
 
-export async function assetTotals(db: D1Database, asOf: string) {
+export async function assetTotals(db: BookDb, asOf: string) {
   const { results } = await db
     .prepare("SELECT cost_cents, purchased_on, life_months FROM assets WHERE purchased_on <= ?")
     .bind(asOf)
@@ -175,7 +175,7 @@ export async function assetTotals(db: D1Database, asOf: string) {
   return { count: results.length, costCents, bookCents };
 }
 
-async function readAsset(db: D1Database, input: Record<string, unknown>) {
+async function readAsset(db: BookDb, input: Record<string, unknown>) {
   const expenseId = typeof input.expenseId === "string" && input.expenseId.trim() ? input.expenseId.trim() : null;
   if (expenseId) {
     const found = await db.prepare("SELECT id FROM expenses WHERE id = ?").bind(expenseId).first();
@@ -193,11 +193,11 @@ async function readAsset(db: D1Database, input: Record<string, unknown>) {
 }
 
 export function registerMoney(app: Hono<AppEnv>) {
-  app.get("/api/settle", async (c) => c.json(await settleSnapshot(c.env.DB)));
+  app.get("/api/settle", async (c) => c.json(await settleSnapshot(c.get("db"))));
 
   app.post("/api/settlements", async (c) => {
     const input = await jsonObject(c.req.raw);
-    const { names } = await partyNames(c.env.DB);
+    const { names } = await partyNames(c.get("db"));
     const fromRaw = typeof input.fromName === "string" ? input.fromName.trim() : "";
     const toName = typeof input.toName === "string" ? input.toName.trim() : "";
     if (!names.includes(toName)) throw new InputError("Choose who received the money.");
@@ -207,16 +207,16 @@ export function registerMoney(app: Hono<AppEnv>) {
     const amountCents = moneyCents(input.amount);
     const settledOn = day(input.settledOn, "date");
     const note = noteOf(input.note);
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       "INSERT INTO settlements (id, from_name, to_name, amount_cents, settled_on, note, entered_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
       .bind(crypto.randomUUID(), fromName, toName, amountCents, settledOn, note, c.get("user").name, new Date().toISOString())
       .run();
-    return c.json(await settleSnapshot(c.env.DB));
+    return c.json(await settleSnapshot(c.get("db")));
   });
 
   app.get("/api/capital-calls", async (c) => {
-    const db = c.env.DB;
+    const db = c.get("db");
     const [calls, partners, open, closedMonths] = await Promise.all([
       capitalCalls(db),
       db.prepare("SELECT id, name FROM users ORDER BY name COLLATE NOCASE").all<{ id: string; name: string }>(),
@@ -252,7 +252,7 @@ export function registerMoney(app: Hono<AppEnv>) {
     const dueOn = day(input.dueOn, "due date");
     const note = noteOf(input.note);
     if (!Array.isArray(input.shares) || input.shares.length === 0) throw new InputError("Add at least one partner to the call.");
-    const partners = await c.env.DB.prepare("SELECT id, name FROM users").all<{ id: string; name: string }>();
+    const partners = await c.get("db").prepare("SELECT id, name FROM users").all<{ id: string; name: string }>();
     const byId = new Map(partners.results.map((row) => [row.id, row.name]));
     const shares: { userId: string; name: string; amountCents: number }[] = [];
     for (const item of input.shares as unknown[]) {
@@ -267,7 +267,7 @@ export function registerMoney(app: Hono<AppEnv>) {
     const id = crypto.randomUUID();
     const user = c.get("user");
     const statements = [
-      c.env.DB.prepare("INSERT INTO capital_calls (id, title, due_on, note, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(
+      c.get("db").prepare("INSERT INTO capital_calls (id, title, due_on, note, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(
         id,
         title,
         dueOn,
@@ -276,7 +276,7 @@ export function registerMoney(app: Hono<AppEnv>) {
         new Date().toISOString(),
       ),
       ...shares.map((share) =>
-        c.env.DB.prepare("INSERT INTO capital_call_shares (call_id, partner_user_id, partner_name, amount_cents) VALUES (?, ?, ?, ?)").bind(
+        c.get("db").prepare("INSERT INTO capital_call_shares (call_id, partner_user_id, partner_name, amount_cents) VALUES (?, ?, ?, ?)").bind(
           id,
           share.userId,
           share.name,
@@ -284,14 +284,14 @@ export function registerMoney(app: Hono<AppEnv>) {
         ),
       ),
     ];
-    await c.env.DB.batch(statements);
+    await c.get("db").batch(statements);
     return c.json({ id });
   });
 
   app.post("/api/capital-calls/:id/shares/:userId/pay", async (c) => {
     const callId = c.req.param("id");
     const userId = c.req.param("userId");
-    const db = c.env.DB;
+    const db = c.get("db");
     const share = await db
       .prepare(
         `SELECT s.partner_user_id, s.partner_name, s.amount_cents, s.investment_id, k.title
@@ -346,7 +346,7 @@ export function registerMoney(app: Hono<AppEnv>) {
   });
 
   app.post("/api/capital-calls/:id/shares/:userId/unlink", async (c) => {
-    const result = await c.env.DB.prepare("UPDATE capital_call_shares SET investment_id = NULL, paid_on = NULL WHERE call_id = ? AND partner_user_id = ?")
+    const result = await c.get("db").prepare("UPDATE capital_call_shares SET investment_id = NULL, paid_on = NULL WHERE call_id = ? AND partner_user_id = ?")
       .bind(c.req.param("id"), c.req.param("userId"))
       .run();
     if (!result.meta.changes) throw new InputError("That call share is no longer here.", 404);
@@ -362,8 +362,8 @@ export function registerMoney(app: Hono<AppEnv>) {
   app.get("/api/assets", async (c) => {
     const today = istToday();
     const [assets, expenses] = await Promise.all([
-      c.env.DB.prepare(`${ASSET_SELECT} ORDER BY a.purchased_on DESC, a.created_at DESC`).all<AssetRow>(),
-      c.env.DB.prepare(
+      c.get("db").prepare(`${ASSET_SELECT} ORDER BY a.purchased_on DESC, a.created_at DESC`).all<AssetRow>(),
+      c.get("db").prepare(
         `SELECT e.id, e.spent_on, e.amount_cents, e.note, c.name AS category_name
          FROM expenses e JOIN expense_categories c ON c.id = e.category_id
          ORDER BY e.amount_cents DESC, e.spent_on DESC LIMIT 200`,
@@ -386,9 +386,9 @@ export function registerMoney(app: Hono<AppEnv>) {
   });
 
   app.post("/api/assets", async (c) => {
-    const input = await readAsset(c.env.DB, await jsonObject(c.req.raw));
+    const input = await readAsset(c.get("db"), await jsonObject(c.req.raw));
     const id = crypto.randomUUID();
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       "INSERT INTO assets (id, name, purchased_on, cost_cents, life_months, note, expense_id, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
       .bind(id, input.name, input.purchasedOn, input.costCents, input.lifeMonths, input.note, input.expenseId, c.get("user").name, new Date().toISOString())
@@ -398,8 +398,8 @@ export function registerMoney(app: Hono<AppEnv>) {
 
   app.patch("/api/assets/:id", async (c) => {
     const id = c.req.param("id");
-    const input = await readAsset(c.env.DB, await jsonObject(c.req.raw));
-    const result = await c.env.DB.prepare(
+    const input = await readAsset(c.get("db"), await jsonObject(c.req.raw));
+    const result = await c.get("db").prepare(
       "UPDATE assets SET name = ?, purchased_on = ?, cost_cents = ?, life_months = ?, note = ?, expense_id = ? WHERE id = ?",
     )
       .bind(input.name, input.purchasedOn, input.costCents, input.lifeMonths, input.note, input.expenseId, id)
@@ -409,7 +409,7 @@ export function registerMoney(app: Hono<AppEnv>) {
   });
 
   app.delete("/api/assets/:id", async (c) => {
-    const result = await c.env.DB.prepare("DELETE FROM assets WHERE id = ?").bind(c.req.param("id")).run();
+    const result = await c.get("db").prepare("DELETE FROM assets WHERE id = ?").bind(c.req.param("id")).run();
     if (!result.meta.changes) throw new InputError("That asset is no longer here.", 404);
     return c.json({ ok: true });
   });

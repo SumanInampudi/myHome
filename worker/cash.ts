@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { InputError } from "./errors";
 import { istToday } from "./reports";
-import type { AppEnv } from "./types";
+import type { AppEnv, BookDb } from "./types";
 import { day, jsonObject, moneyCents, noteOf } from "./validate";
 
 const OPENING_ID = "current";
@@ -37,7 +37,7 @@ function kindOf(value: unknown): "withdraw" | "deposit" {
   throw new InputError("Choose withdraw or deposit.");
 }
 
-async function snapshot(db: D1Database) {
+async function snapshot(db: BookDb) {
   const opening = await db
     .prepare("SELECT opening_on, bank_cents, cash_cents FROM cash_openings WHERE id = ?")
     .bind(OPENING_ID)
@@ -171,7 +171,7 @@ async function snapshot(db: D1Database) {
 }
 
 export function registerCash(app: Hono<AppEnv>): void {
-  app.get("/api/cash", async (c) => c.json(await snapshot(c.env.DB)));
+  app.get("/api/cash", async (c) => c.json(await snapshot(c.get("db"))));
 
   app.put("/api/cash/opening", async (c) => {
     const body = await jsonObject(c.req.raw);
@@ -179,14 +179,14 @@ export function registerCash(app: Hono<AppEnv>): void {
     const bank = zeroOrMoney(body.bank, "the bank balance");
     const cash = zeroOrMoney(body.cash, "the cash balance");
     const now = new Date().toISOString();
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `INSERT INTO cash_openings (id, opening_on, bank_cents, cash_cents, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET opening_on = excluded.opening_on, bank_cents = excluded.bank_cents, cash_cents = excluded.cash_cents, updated_at = excluded.updated_at`,
     )
       .bind(OPENING_ID, openingOn, bank, cash, now)
       .run();
-    return c.json(await snapshot(c.env.DB));
+    return c.json(await snapshot(c.get("db")));
   });
 
   app.post("/api/cash/movements", async (c) => {
@@ -197,7 +197,7 @@ export function registerCash(app: Hono<AppEnv>): void {
     const note = noteOf(body.note);
     const user = c.get("user");
     const id = crypto.randomUUID();
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `INSERT INTO cash_movements (id, moved_on, kind, amount_cents, note, locked, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
     )
@@ -208,7 +208,7 @@ export function registerCash(app: Hono<AppEnv>): void {
 
   app.patch("/api/cash/movements/:id", async (c) => {
     const id = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id, COALESCE(locked, 0) AS locked FROM cash_movements WHERE id = ?")
+    const existing = await c.get("db").prepare("SELECT id, COALESCE(locked, 0) AS locked FROM cash_movements WHERE id = ?")
       .bind(id)
       .first<{ id: string; locked: number }>();
     if (!existing) throw new InputError("That cash entry was not found.", 404);
@@ -219,7 +219,7 @@ export function registerCash(app: Hono<AppEnv>): void {
     const movedOn = day(body.movedOn, kind === "withdraw" ? "withdrawal date" : "deposit date");
     const amount = moneyCents(body.amount);
     const note = noteOf(body.note);
-    await c.env.DB.prepare("UPDATE cash_movements SET moved_on = ?, kind = ?, amount_cents = ?, note = ? WHERE id = ?")
+    await c.get("db").prepare("UPDATE cash_movements SET moved_on = ?, kind = ?, amount_cents = ?, note = ? WHERE id = ?")
       .bind(movedOn, kind, amount, note, id)
       .run();
     return c.json({ id });
@@ -227,7 +227,7 @@ export function registerCash(app: Hono<AppEnv>): void {
 
   app.post("/api/cash/movements/:id/lock", async (c) => {
     const id = c.req.param("id");
-    const res = await c.env.DB.prepare("UPDATE cash_movements SET locked = 1 WHERE id = ?").bind(id).run();
+    const res = await c.get("db").prepare("UPDATE cash_movements SET locked = 1 WHERE id = ?").bind(id).run();
     if (!res.meta.changes) throw new InputError("That cash entry was not found.", 404);
     return c.json({ id, locked: true });
   });

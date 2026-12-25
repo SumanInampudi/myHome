@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { InputError } from "./errors";
 import { istToday } from "./reports";
-import type { AppEnv } from "./types";
+import type { AppEnv, BookDb } from "./types";
 import { day, jsonObject, moneyCents, noteOf, personName } from "./validate";
 
 type ReceivableRow = {
@@ -51,7 +51,7 @@ function optionalRate(raw: unknown): number {
   return Math.round(value * 100) / 100;
 }
 
-async function ensureInterestComponent(db: D1Database, now: string): Promise<string> {
+async function ensureInterestComponent(db: BookDb, now: string): Promise<string> {
   const name = "Interest on owed amount";
   const existing = await db
     .prepare("SELECT id FROM revenue_components WHERE name = ? COLLATE NOCASE")
@@ -69,14 +69,14 @@ async function ensureInterestComponent(db: D1Database, now: string): Promise<str
 export function registerReceivables(app: Hono<AppEnv>): void {
   app.get("/api/receivables", async (c) => {
     const [rowsResult, paymentsResult] = await Promise.all([
-      c.env.DB.prepare(
+      c.get("db").prepare(
         `SELECT id, person_name, lent_on, due_on, amount_cents,
                 COALESCE(interest_rate_monthly, 0) AS interest_rate_monthly,
                 note, created_at, COALESCE(locked, 0) AS locked
          FROM receivables
          ORDER BY lent_on DESC, created_at DESC`,
       ).all<ReceivableRow>(),
-      c.env.DB.prepare(
+      c.get("db").prepare(
         `SELECT id, receivable_id, paid_on, amount_cents, COALESCE(interest_cents, 0) AS interest_cents, note, created_at
          FROM receivable_payments
          ORDER BY paid_on DESC, created_at DESC`,
@@ -152,7 +152,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `INSERT INTO receivables (id, person_name, lent_on, due_on, amount_cents, interest_rate_monthly, note, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
@@ -164,7 +164,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
 
   app.patch("/api/receivables/:id", async (c) => {
     const id = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id, COALESCE(locked, 0) AS locked FROM receivables WHERE id = ?")
+    const existing = await c.get("db").prepare("SELECT id, COALESCE(locked, 0) AS locked FROM receivables WHERE id = ?")
       .bind(id)
       .first<{ id: string; locked: number }>();
     if (!existing) throw new InputError("That entry was not found.", 404);
@@ -178,7 +178,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
     const rate = optionalRate(body.interestRateMonthly);
     const note = noteOf(body.note);
 
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `UPDATE receivables
        SET person_name = ?, lent_on = ?, due_on = ?, amount_cents = ?, interest_rate_monthly = ?, note = ?
        WHERE id = ?`,
@@ -191,14 +191,14 @@ export function registerReceivables(app: Hono<AppEnv>): void {
 
   app.post("/api/receivables/:id/lock", async (c) => {
     const id = c.req.param("id");
-    const res = await c.env.DB.prepare("UPDATE receivables SET locked = 1 WHERE id = ?").bind(id).run();
+    const res = await c.get("db").prepare("UPDATE receivables SET locked = 1 WHERE id = ?").bind(id).run();
     if (!res.meta.changes) throw new InputError("That entry was not found.", 404);
     return c.json({ id, locked: true });
   });
 
   app.post("/api/receivables/:id/payments", async (c) => {
     const receivableId = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id, person_name, amount_cents FROM receivables WHERE id = ?")
+    const existing = await c.get("db").prepare("SELECT id, person_name, amount_cents FROM receivables WHERE id = ?")
       .bind(receivableId)
       .first<{ id: string; person_name: string; amount_cents: number }>();
     if (!existing) throw new InputError("That entry was not found.", 404);
@@ -215,7 +215,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `INSERT INTO receivable_payments (id, receivable_id, paid_on, amount_cents, interest_cents, note, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
@@ -223,11 +223,11 @@ export function registerReceivables(app: Hono<AppEnv>): void {
       .run();
 
     if (interest > 0) {
-      const componentId = await ensureInterestComponent(c.env.DB, now);
+      const componentId = await ensureInterestComponent(c.get("db"), now);
       const revNote = note
         ? `Interest from ${existing.person_name} · ${note}`
         : `Interest from ${existing.person_name}`;
-      await c.env.DB.prepare(
+      await c.get("db").prepare(
         `INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at, payment_method_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'pm-bank')`,
       )

@@ -92,7 +92,7 @@ export async function startSession(c: Context<AppEnv>, userId: string): Promise<
   const token = newToken();
   const now = new Date();
   const expires = new Date(now.getTime() + DAYS * 24 * 60 * 60 * 1000);
-  await c.env.DB.prepare(
+  await c.get("db").prepare(
     "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
   )
     .bind(crypto.randomUUID(), userId, await sha256(token), expires.toISOString(), now.toISOString())
@@ -103,7 +103,7 @@ export async function startSession(c: Context<AppEnv>, userId: string): Promise<
 export async function readSession(c: Context<AppEnv>): Promise<SessionUser | null> {
   const token = getCookie(c, COOKIE);
   if (!token) return null;
-  const row = await c.env.DB.prepare(
+  const row = await c.get("db").prepare(
     `SELECT u.id AS id, u.name AS name, u.email AS email
      FROM sessions s
      JOIN users u ON u.id = s.user_id
@@ -117,7 +117,7 @@ export async function readSession(c: Context<AppEnv>): Promise<SessionUser | nul
 export async function endSession(c: Context<AppEnv>): Promise<void> {
   const token = getCookie(c, COOKIE);
   if (token) {
-    await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+    await c.get("db").prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
   }
   deleteCookie(c, COOKIE, { path: "/" });
 }

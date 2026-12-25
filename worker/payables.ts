@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { InputError } from "./errors";
 import { istToday } from "./reports";
-import type { AppEnv } from "./types";
+import type { AppEnv, BookDb } from "./types";
 import { day, jsonObject, moneyCents, noteOf, personName } from "./validate";
 
 type PayableRow = {
@@ -64,7 +64,7 @@ function daysBetween(fromIso: string, toIso: string): number {
   return Math.max(0, Math.round((to - from) / 86_400_000));
 }
 
-async function ensureInterestCategory(db: D1Database, now: string): Promise<string> {
+async function ensureInterestCategory(db: BookDb, now: string): Promise<string> {
   const existing = await db
     .prepare("SELECT id FROM expense_categories WHERE name = ? COLLATE NOCASE")
     .bind("Interest paid")
@@ -82,14 +82,14 @@ export function registerPayables(app: Hono<AppEnv>): void {
   app.get("/api/payables", async (c) => {
     const today = istToday();
     const [rows, payments] = await Promise.all([
-      c.env.DB.prepare(
+      c.get("db").prepare(
         `SELECT id, person_name, borrowed_on, due_on, amount_cents,
                 COALESCE(interest_rate_monthly, 0) AS interest_rate_monthly,
                 COALESCE(received_as, 'bank') AS received_as,
                 note, COALESCE(locked, 0) AS locked
          FROM payables ORDER BY borrowed_on DESC, created_at DESC`,
       ).all<PayableRow>(),
-      c.env.DB.prepare(
+      c.get("db").prepare(
         `SELECT id, payable_id, paid_on, amount_cents, COALESCE(interest_cents, 0) AS interest_cents,
                 COALESCE(paid_from, 'bank') AS paid_from, note
          FROM payable_payments ORDER BY paid_on DESC, created_at DESC`,
@@ -167,7 +167,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
     const body = await jsonObject(c.req.raw);
     const user = c.get("user");
     const id = crypto.randomUUID();
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `INSERT INTO payables
         (id, person_name, borrowed_on, due_on, amount_cents, interest_rate_monthly, received_as, note, locked, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
@@ -190,13 +190,13 @@ export function registerPayables(app: Hono<AppEnv>): void {
 
   app.patch("/api/payables/:id", async (c) => {
     const id = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id, COALESCE(locked, 0) AS locked FROM payables WHERE id = ?")
+    const existing = await c.get("db").prepare("SELECT id, COALESCE(locked, 0) AS locked FROM payables WHERE id = ?")
       .bind(id)
       .first<{ id: string; locked: number }>();
     if (!existing) throw new InputError("That entry was not found.", 404);
     if (Number(existing.locked) === 1) throw new InputError("That entry is locked and cannot be changed.");
     const body = await jsonObject(c.req.raw);
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `UPDATE payables
        SET person_name = ?, borrowed_on = ?, due_on = ?, amount_cents = ?, interest_rate_monthly = ?, received_as = ?, note = ?
        WHERE id = ?`,
@@ -217,14 +217,14 @@ export function registerPayables(app: Hono<AppEnv>): void {
 
   app.post("/api/payables/:id/lock", async (c) => {
     const id = c.req.param("id");
-    const res = await c.env.DB.prepare("UPDATE payables SET locked = 1 WHERE id = ?").bind(id).run();
+    const res = await c.get("db").prepare("UPDATE payables SET locked = 1 WHERE id = ?").bind(id).run();
     if (!res.meta.changes) throw new InputError("That entry was not found.", 404);
     return c.json({ id, locked: true });
   });
 
   app.post("/api/payables/:id/payments", async (c) => {
     const payableId = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id, person_name FROM payables WHERE id = ?")
+    const existing = await c.get("db").prepare("SELECT id, person_name FROM payables WHERE id = ?")
       .bind(payableId)
       .first<{ id: string; person_name: string }>();
     if (!existing) throw new InputError("That entry was not found.", 404);
@@ -239,7 +239,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
     const user = c.get("user");
     const now = new Date().toISOString();
 
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `INSERT INTO payable_payments
         (id, payable_id, paid_on, amount_cents, interest_cents, paid_from, note, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -248,11 +248,11 @@ export function registerPayables(app: Hono<AppEnv>): void {
       .run();
 
     if (interest > 0) {
-      const categoryId = await ensureInterestCategory(c.env.DB, now);
+      const categoryId = await ensureInterestCategory(c.get("db"), now);
       const expenseNote = note
         ? `Interest to ${existing.person_name} · ${note}`
         : `Interest to ${existing.person_name}`;
-      await c.env.DB.prepare(
+      await c.get("db").prepare(
         `INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )

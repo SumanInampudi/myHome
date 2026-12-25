@@ -5,7 +5,7 @@ import { InputError } from "./errors";
 import { closedMonthList, istMonth, parseMonth, shiftMonth } from "./months";
 import { addDays, csvText, mondayOf, rupeesPlain, slashDate } from "./pure";
 import { istToday } from "./reports";
-import type { AppEnv } from "./types";
+import type { AppEnv, BookDb } from "./types";
 
 type Kind = "expense" | "investment" | "revenue";
 
@@ -19,7 +19,7 @@ export function registerBooks(app: Hono<AppEnv>) {
     const month = requested ? parseMonth(requested) : istMonth();
     const start = `${month}-01`;
     const end = `${shiftMonth(month, 1)}-01`;
-    const db = c.env.DB;
+    const db = c.get("db");
     const [tiles, months] = await Promise.all([
       db
         .prepare(
@@ -72,7 +72,7 @@ export function registerBooks(app: Hono<AppEnv>) {
   });
 
   app.get("/api/review-queue", async (c) => {
-    const db = c.env.DB;
+    const db = c.get("db");
     const [rows, expenseLogs, investmentLogs, revenueLogs, closedMonths] = await Promise.all([
       db
         .prepare(
@@ -149,7 +149,7 @@ export function registerBooks(app: Hono<AppEnv>) {
     };
     if (book === "expenses") {
       const filter = range("e.spent_on");
-      const { results } = await c.env.DB.prepare(
+      const { results } = await c.get("db").prepare(
         `SELECT e.id, e.spent_on, c.name AS category_name, e.amount_cents, pm.name AS payment_method_name, e.note, e.receipt_name, u.name AS entered_by_name, e.needs_review
          FROM expenses e JOIN expense_categories c ON c.id = e.category_id
          LEFT JOIN payment_methods pm ON pm.id = e.payment_method_id
@@ -174,7 +174,7 @@ export function registerBooks(app: Hono<AppEnv>) {
       }
     } else if (book === "investments") {
       const filter = range("i.invested_on");
-      const { results } = await c.env.DB.prepare(
+      const { results } = await c.get("db").prepare(
         `SELECT i.id, i.invested_on, i.investor_name, i.amount_cents, i.note, i.receipt_name, u.name AS entered_by_name, i.needs_review
          FROM investments i JOIN users u ON u.id = i.entered_by
          ${filter.sql} ORDER BY i.invested_on, i.created_at`,
@@ -196,7 +196,7 @@ export function registerBooks(app: Hono<AppEnv>) {
       }
     } else if (book === "revenues") {
       const filter = range("r.received_on");
-      const { results } = await c.env.DB.prepare(
+      const { results } = await c.get("db").prepare(
         `SELECT r.received_on, c.name AS component_name, r.amount_cents, r.note, u.name AS entered_by_name, r.needs_review
          FROM revenues r JOIN revenue_components c ON c.id = r.component_id JOIN users u ON u.id = r.entered_by
          ${filter.sql} ORDER BY r.received_on, r.created_at`,
@@ -229,7 +229,7 @@ export function registerBooks(app: Hono<AppEnv>) {
 
   app.get("/api/digest", async (c) => {
     const requested = optionalDay(c.req.query("week"));
-    return c.json(await buildDigest(c.env.DB, mondayOf(requested ?? istToday())));
+    return c.json(await buildDigest(c.get("db"), mondayOf(requested ?? istToday())));
   });
 }
 
@@ -244,7 +244,7 @@ function actionOf(action: string, detail: string): DigestAction {
   return "edited";
 }
 
-export async function buildDigest(db: D1Database, weekStart: string) {
+export async function buildDigest(db: BookDb, weekStart: string) {
   const weekEnd = addDays(weekStart, 7);
   const startUtc = istStartUtc(weekStart);
   const endUtc = istStartUtc(weekEnd);

@@ -5,7 +5,7 @@ import { InputError } from "./errors";
 import { closedMonthList, istMonth, parseMonth, shiftMonth } from "./months";
 import { addDays, billStatus, cleanVendor, dueDate, kwhToWh, mondayOf, weekdayIndex } from "./pure";
 import { istToday } from "./reports";
-import type { AppEnv } from "./types";
+import type { AppEnv, BookDb } from "./types";
 import { day, jsonObject, moneyCents, noteOf, requiredId } from "./validate";
 
 type BillRow = {
@@ -28,7 +28,7 @@ function monthLabel(month: string): string {
   return `${month.slice(5, 7)}/${month.slice(0, 4)}`;
 }
 
-async function billRows(db: D1Database, month: string, today: string) {
+async function billRows(db: BookDb, month: string, today: string) {
   const { results } = await db
     .prepare(
       `SELECT b.id, b.name, b.category_id, c.name AS category_name, b.amount_cents, b.due_day, b.vendor, b.active, b.created_at,
@@ -65,7 +65,7 @@ async function billRows(db: D1Database, month: string, today: string) {
   });
 }
 
-export async function billsNeedingAction(db: D1Database) {
+export async function billsNeedingAction(db: BookDb) {
   const today = istToday();
   const current = today.slice(0, 7);
   const weekEnd = addDays(mondayOf(today), 6);
@@ -77,7 +77,7 @@ export async function billsNeedingAction(db: D1Database) {
     .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 }
 
-async function readBill(db: D1Database, input: Record<string, unknown>) {
+async function readBill(db: BookDb, input: Record<string, unknown>) {
   const categoryId = requiredId(input.categoryId, "Choose a type of expense.");
   const category = await db.prepare("SELECT id FROM expense_categories WHERE id = ?").bind(categoryId).first();
   if (!category) throw new InputError("Choose a type of expense.");
@@ -97,7 +97,7 @@ function sessionAmount(value: unknown): number {
   return moneyCents(text);
 }
 
-export async function chargingStats(db: D1Database, from: string | null, to: string | null) {
+export async function chargingStats(db: BookDb, from: string | null, to: string | null) {
   const clauses: string[] = [];
   const binds: string[] = [];
   if (from) {
@@ -150,15 +150,15 @@ export async function chargingStats(db: D1Database, from: string | null, to: str
 export function registerStation(app: Hono<AppEnv>) {
   app.put("/api/expense-categories/:id/budget", async (c) => {
     const id = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id FROM expense_categories WHERE id = ?").bind(id).first();
+    const existing = await c.get("db").prepare("SELECT id FROM expense_categories WHERE id = ?").bind(id).first();
     if (!existing) throw new InputError("That expense type is no longer here.", 404);
     const input = await jsonObject(c.req.raw);
     if (input.amount == null || input.amount === "") {
-      await c.env.DB.prepare("DELETE FROM category_budgets WHERE category_id = ?").bind(id).run();
+      await c.get("db").prepare("DELETE FROM category_budgets WHERE category_id = ?").bind(id).run();
       return c.json({ id, budgetCents: null });
     }
     const cents = moneyCents(input.amount);
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       `INSERT INTO category_budgets (category_id, monthly_cents, updated_by_name, updated_at) VALUES (?, ?, ?, ?)
        ON CONFLICT (category_id) DO UPDATE SET monthly_cents = excluded.monthly_cents, updated_by_name = excluded.updated_by_name, updated_at = excluded.updated_at`,
     )
@@ -172,17 +172,17 @@ export function registerStation(app: Hono<AppEnv>) {
     const month = requested ? parseMonth(requested) : istMonth();
     const today = istToday();
     const [bills, categories, closedMonths] = await Promise.all([
-      billRows(c.env.DB, month, today),
-      c.env.DB.prepare("SELECT id, name FROM expense_categories ORDER BY sort_order, name").all<{ id: string; name: string }>(),
-      closedMonthList(c.env.DB),
+      billRows(c.get("db"), month, today),
+      c.get("db").prepare("SELECT id, name FROM expense_categories ORDER BY sort_order, name").all<{ id: string; name: string }>(),
+      closedMonthList(c.get("db")),
     ]);
     return c.json({ month, today, bills, categories: categories.results, closedMonths });
   });
 
   app.post("/api/bills", async (c) => {
-    const input = await readBill(c.env.DB, await jsonObject(c.req.raw));
+    const input = await readBill(c.get("db"), await jsonObject(c.req.raw));
     const id = crypto.randomUUID();
-    await c.env.DB.prepare(
+    await c.get("db").prepare(
       "INSERT INTO bills (id, name, category_id, amount_cents, due_day, vendor, active, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
       .bind(id, input.name, input.categoryId, input.amountCents, input.dueDay, input.vendor, input.active, c.get("user").name, new Date().toISOString())
@@ -192,8 +192,8 @@ export function registerStation(app: Hono<AppEnv>) {
 
   app.patch("/api/bills/:id", async (c) => {
     const id = c.req.param("id");
-    const input = await readBill(c.env.DB, await jsonObject(c.req.raw));
-    const result = await c.env.DB.prepare("UPDATE bills SET name = ?, category_id = ?, amount_cents = ?, due_day = ?, vendor = ?, active = ? WHERE id = ?")
+    const input = await readBill(c.get("db"), await jsonObject(c.req.raw));
+    const result = await c.get("db").prepare("UPDATE bills SET name = ?, category_id = ?, amount_cents = ?, due_day = ?, vendor = ?, active = ? WHERE id = ?")
       .bind(input.name, input.categoryId, input.amountCents, input.dueDay, input.vendor, input.active, id)
       .run();
     if (!result.meta.changes) throw new InputError("That bill is no longer here.", 404);
@@ -202,16 +202,16 @@ export function registerStation(app: Hono<AppEnv>) {
 
   app.delete("/api/bills/:id", async (c) => {
     const id = c.req.param("id");
-    const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM bill_payments WHERE bill_id = ?").bind(id).first<{ n: number }>();
+    const used = await c.get("db").prepare("SELECT COUNT(*) AS n FROM bill_payments WHERE bill_id = ?").bind(id).first<{ n: number }>();
     if (numberOf(used?.n) > 0) throw new InputError("That bill has payments. Pause it instead.");
-    const result = await c.env.DB.prepare("DELETE FROM bills WHERE id = ?").bind(id).run();
+    const result = await c.get("db").prepare("DELETE FROM bills WHERE id = ?").bind(id).run();
     if (!result.meta.changes) throw new InputError("That bill is no longer here.", 404);
     return c.json({ ok: true });
   });
 
   app.post("/api/bills/:id/pay", async (c) => {
     const id = c.req.param("id");
-    const db = c.env.DB;
+    const db = c.get("db");
     const bill = await db
       .prepare("SELECT b.id, b.name, b.category_id, c.name AS category_name, b.amount_cents, b.vendor FROM bills b JOIN expense_categories c ON c.id = b.category_id WHERE b.id = ?")
       .bind(id)
@@ -257,7 +257,7 @@ export function registerStation(app: Hono<AppEnv>) {
     const to = optionalDay(c.req.query("to"));
     if (from && to && from > to) throw new InputError("The start date is after the end date.");
     const statsOnly = c.req.query("stats") === "1";
-    const db = c.env.DB;
+    const db = c.get("db");
     const clauses: string[] = [];
     const binds: string[] = [];
     if (from) {
@@ -328,7 +328,7 @@ export function registerStation(app: Hono<AppEnv>) {
         throw error;
       }
     });
-    const db = c.env.DB;
+    const db = c.get("db");
     const user = c.get("user");
     const now = new Date().toISOString();
     const componentId = typeof input.revenueComponentId === "string" && input.revenueComponentId ? input.revenueComponentId : null;
@@ -392,10 +392,10 @@ export function registerStation(app: Hono<AppEnv>) {
   });
 
   app.delete("/api/charging/:id", async (c) => {
-    const row = await c.env.DB.prepare("SELECT revenue_id FROM charge_sessions WHERE id = ?").bind(c.req.param("id")).first<{ revenue_id: string | null }>();
+    const row = await c.get("db").prepare("SELECT revenue_id FROM charge_sessions WHERE id = ?").bind(c.req.param("id")).first<{ revenue_id: string | null }>();
     if (!row) throw new InputError("That session is no longer here.", 404);
     if (row.revenue_id) throw new InputError("That session was posted to revenue, so it stays.");
-    await c.env.DB.prepare("DELETE FROM charge_sessions WHERE id = ?").bind(c.req.param("id")).run();
+    await c.get("db").prepare("DELETE FROM charge_sessions WHERE id = ?").bind(c.req.param("id")).run();
     return c.json({ ok: true });
   });
 }

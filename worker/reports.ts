@@ -1,3 +1,5 @@
+import type { BookDb } from "./types";
+
 export type MoneyGroup = { name: string; totalCents: number };
 export type MonthRow = { month: string; revenueCents: number; expensesCents: number; investedCents: number };
 
@@ -22,7 +24,7 @@ function numberOf(value: unknown): number {
 }
 
 async function total(
-  db: D1Database,
+  db: BookDb,
   table: "expenses" | "investments" | "revenues",
   column: "spent_on" | "invested_on" | "received_on",
   from: string | null,
@@ -44,7 +46,7 @@ async function total(
 }
 
 async function groups(
-  db: D1Database,
+  db: BookDb,
   sql: string,
   binds: string[],
 ): Promise<MoneyGroup[]> {
@@ -66,7 +68,7 @@ function where(column: string, from: string | null, to: string | null): { sql: s
   return { sql: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", binds };
 }
 
-export async function monthSnapshot(db: D1Database): Promise<{
+export async function monthSnapshot(db: BookDb): Promise<{
   investedCents: number;
   revenueCents: number;
   expensesCents: number;
@@ -82,7 +84,7 @@ export async function monthSnapshot(db: D1Database): Promise<{
   return { investedCents, revenueCents, expensesCents, surplusCents: revenueCents - expensesCents };
 }
 
-export async function buildReport(db: D1Database, from: string | null, to: string | null) {
+export async function buildReport(db: BookDb, from: string | null, to: string | null) {
   const asOfTo = to;
   const expenseWhere = where("e.spent_on", from, to);
   const revenueWhere = where("r.received_on", from, to);
@@ -166,7 +168,7 @@ export async function buildReport(db: D1Database, from: string | null, to: strin
 }
 
 async function monthTotals(
-  db: D1Database,
+  db: BookDb,
   table: string,
   column: string,
   filter: { sql: string; binds: string[] },

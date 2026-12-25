@@ -1,3 +1,5 @@
+import type { BookDb } from "./types";
+
 export type ActivityEntry = {
   action: "created" | "updated";
   actorName: string;
@@ -51,7 +53,7 @@ export function changeDetail(lines: { label: string; before: string; after: stri
 }
 
 export async function recordActivity(
-  db: D1Database,
+  db: BookDb,
   input: { kind: "expense" | "investment" | "revenue"; entityId: string; actorName: string; action: "created" | "updated"; detail: string },
 ): Promise<void> {
   await db
@@ -69,7 +71,7 @@ function entryOf(row: ActivityRow): ActivityEntry {
   };
 }
 
-export async function logsFor(db: D1Database, kind: "expense" | "investment" | "revenue", entityId: string): Promise<ActivityEntry[]> {
+export async function logsFor(db: BookDb, kind: "expense" | "investment" | "revenue", entityId: string): Promise<ActivityEntry[]> {
   const { results } = await db
     .prepare("SELECT entity_id, actor_name, action, detail, created_at FROM activity WHERE entity_kind = ? AND entity_id = ? ORDER BY created_at ASC, id ASC")
     .bind(kind, entityId)
@@ -77,7 +79,7 @@ export async function logsFor(db: D1Database, kind: "expense" | "investment" | "
   return results.map(entryOf);
 }
 
-export async function logsByEntity(db: D1Database, kind: "expense" | "investment" | "revenue"): Promise<Map<string, ActivityEntry[]>> {
+export async function logsByEntity(db: BookDb, kind: "expense" | "investment" | "revenue"): Promise<Map<string, ActivityEntry[]>> {
   const { results } = await db
     .prepare("SELECT entity_id, actor_name, action, detail, created_at FROM activity WHERE entity_kind = ? ORDER BY created_at ASC, id ASC")
     .bind(kind)

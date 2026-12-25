@@ -1,5 +1,6 @@
 import { InputError } from "./errors";
 import { istToday } from "./reports";
+import type { BookDb } from "./types";
 
 const CLOSED_LINE = "This was a change in a closed month.";
 const RECEIPT_ATTENTION_PAISE = 500_000;
@@ -117,12 +118,12 @@ function kindOf(value: string): AttentionItem["kind"] {
   return "expense";
 }
 
-export async function closedMonthList(db: D1Database): Promise<string[]> {
+export async function closedMonthList(db: BookDb): Promise<string[]> {
   const { results } = await db.prepare("SELECT month FROM month_closes WHERE is_closed = 1 ORDER BY month").all<{ month: string }>();
   return results.map((row) => row.month);
 }
 
-export async function withClosedMonth(db: D1Database, detail: string | null, dates: string[]): Promise<string | null> {
+export async function withClosedMonth(db: BookDb, detail: string | null, dates: string[]): Promise<string | null> {
   if (!detail) return null;
   const months = [...new Set(dates.map((date) => date.slice(0, 7)).filter((month) => /^\d{4}-\d{2}$/.test(month)))];
   if (months.length === 0) return detail;
@@ -132,7 +133,7 @@ export async function withClosedMonth(db: D1Database, detail: string | null, dat
   return `${detail}\n${CLOSED_LINE}`;
 }
 
-export async function setMonthClosed(db: D1Database, month: string, isClosed: boolean, actorName: string): Promise<void> {
+export async function setMonthClosed(db: BookDb, month: string, isClosed: boolean, actorName: string): Promise<void> {
   const existing = await db.prepare("SELECT month FROM month_closes WHERE month = ?").bind(month).first();
   if (!isClosed) {
     if (existing) await db.prepare("UPDATE month_closes SET is_closed = 0 WHERE month = ?").bind(month).run();
@@ -146,7 +147,7 @@ export async function setMonthClosed(db: D1Database, month: string, isClosed: bo
   await db.prepare("INSERT INTO month_closes (month, closed_by_name, closed_at, is_closed) VALUES (?, ?, ?, 1)").bind(month, actorName, closedAt).run();
 }
 
-export async function attentionItems(db: D1Database): Promise<AttentionItem[]> {
+export async function attentionItems(db: BookDb): Promise<AttentionItem[]> {
   const { results } = await db
     .prepare(
       `SELECT kind, reason, id, amount_cents, day, label, note FROM (
@@ -188,7 +189,7 @@ function moneyRows(rows: MoneyRow[]): { name: string; totalCents: number }[] {
   return rows.map((row) => ({ name: row.name, totalCents: numberOf(row.total_cents) }));
 }
 
-export async function buildMonthSheet(db: D1Database, month: string) {
+export async function buildMonthSheet(db: BookDb, month: string) {
   const start = `${month}-01`;
   const end = `${shiftMonth(month, 1)}-01`;
   const [revenue, expenses, close, categories, investors, flagged] = await Promise.all([
@@ -268,7 +269,7 @@ type RepeatSource = {
   note: string;
 };
 
-export async function repeatLastMonthExpenses(db: D1Database, actor: { id: string; name: string }, ids: string[]): Promise<number> {
+export async function repeatLastMonthExpenses(db: BookDb, actor: { id: string; name: string }, ids: string[]): Promise<number> {
   const today = istToday();
   const current = today.slice(0, 7);
   const last = shiftMonth(current, -1);
