@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { ThemePicker } from "../ThemePicker";
 import { BrandLockup } from "./BrandLockup";
 import { Panel } from "./Panel";
 
@@ -16,6 +17,7 @@ export function AuthFrame({ title, lede, children, footer }: { title: string; le
           {children}
         </Panel>
       </div>
+      <ThemePicker compact />
       <p className="auth-footer">{footer}</p>
     </main>
   );

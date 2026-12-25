@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
+import { ThemePicker } from "./ThemePicker";
 import { Icon } from "./ui";
 import type { IconName } from "./ui/Icon";
 
@@ -56,6 +57,7 @@ export function PhoneNav() {
                 <Icon name="x" />
               </button>
             </div>
+            <ThemePicker />
             <nav className="phone-menu-list">
               {menuLinks.map((link) => (
                 <NavLink key={link.to} to={link.to}>

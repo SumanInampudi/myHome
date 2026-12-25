@@ -5,8 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0f141c" />
     <script>
-      document.documentElement.dataset.theme = "dark";
-      document.documentElement.style.colorScheme = "dark";
+      (function () {
+        var allowed = { flag: 1, teal: 1, midnight: 1, copper: 1, slate: 1, grove: 1 };
+        var palette = "flag";
+        try {
+          var saved = localStorage.getItem("mypocket-theme");
+          if (saved && allowed[saved]) palette = saved;
+        } catch (e) {}
+        document.documentElement.dataset.theme = "dark";
+        document.documentElement.dataset.palette = palette;
+        document.documentElement.style.colorScheme = "dark";
+      })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

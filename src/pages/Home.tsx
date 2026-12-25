@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
+import { ThemePicker } from "../components/ThemePicker";
 import { BrandLockup, useTitle } from "../components/ui";
 
 export function Home() {
@@ -69,6 +70,7 @@ export function Home() {
               <p>Record what comes in every month by source. Salary, rent, interest, and anything else you track.</p>
             </article>
           </section>
+          <ThemePicker />
           <div className="caption">
             <span>Personal home books.</span>
             <span>Amounts are kept in Indian rupees. Dates follow IST.</span>
