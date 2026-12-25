@@ -286,7 +286,11 @@ button:disabled { opacity: 0.55; cursor: wait; }
   letter-spacing: 0.01em;
 }
 
-.lede { color: var(--muted); }
+.lede {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
 
 .site-header {
   position: sticky;
@@ -375,7 +379,11 @@ button:disabled { opacity: 0.55; cursor: wait; }
 
 .feature h2 { margin: 12px 0 8px; }
 
-.feature p { color: var(--muted); }
+.feature p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
 
 .photo-band {
   margin: 18px 0 8px;
@@ -759,7 +767,14 @@ html[data-theme="dark"] .banner-photos::after {
 
 .page-head { margin-bottom: 22px; }
 
-.page-head p, .page-head .lede { margin-top: 10px; color: var(--muted); max-width: 40rem; }
+.page-head p:not(.eyebrow),
+.page-head .lede {
+  margin-top: 6px;
+  color: var(--muted);
+  max-width: 40rem;
+  font-size: 13px;
+  line-height: 1.4;
+}
 
 .stats {
   display: grid;
@@ -4650,6 +4665,8 @@ tr.bill-paused td { color: var(--muted); }
   margin: 0 0 14px;
   color: var(--muted);
   font-weight: 600;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .story-grid {
