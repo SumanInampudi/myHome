@@ -5,6 +5,7 @@ import { useAuth } from "../auth";
 import { categoryIcon } from "../categoryIcon";
 import { paymentIcon } from "../paymentIcon";
 import { flyMoney } from "../components/ledger/moneyFlight";
+import { PhoneNav } from "../components/PhoneNav";
 import { CategoryLabel } from "../components/NamedLabel";
 import { Icon, IndianDateInput, RupeeInput, useTitle } from "../components/ui";
 import { formatDateLong, money, paiseToInput, todayISO } from "../format";
@@ -462,6 +463,7 @@ export function SiteMode() {
           })}
         </ul>
       </section>
+      <PhoneNav />
     </div>
   );
 }

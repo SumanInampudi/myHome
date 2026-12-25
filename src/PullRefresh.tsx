@@ -81,7 +81,8 @@ export function PullRefresh({ children }: { children: ReactNode }) {
   }, [busy]);
 
   useEffect(() => {
-    document.documentElement.style.setProperty("--ptr", `${pull}px`);
+    if (pull > 0) document.documentElement.style.setProperty("--ptr", `${pull}px`);
+    else document.documentElement.style.removeProperty("--ptr");
     return () => {
       document.documentElement.style.removeProperty("--ptr");
     };

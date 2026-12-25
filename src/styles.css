@@ -136,6 +136,9 @@ body {
 #root {
   position: relative;
   z-index: 1;
+}
+
+html[style*="--ptr"] #root {
   transform: translateY(var(--ptr, 0px));
 }
 
@@ -3306,7 +3309,7 @@ table.ledger tr.locked td {
 .print-only { display: none; }
 
 @media print {
-  body::after, #root::after, .top-banner, .period, .print-hide, .no-print { display: none !important; }
+  body::after, #root::after, .top-banner, .period, .print-hide, .no-print, .phone-tabs, .phone-menu { display: none !important; }
   .print-only { display: block; margin: 0 0 8px; color: #127a2e; font-weight: 700; }
   .app-shell, .app-main, .page { padding: 0 !important; background: #fff; }
   .month-sheet { margin: 0; box-shadow: none; break-inside: avoid; font-size: 13px; }
@@ -3693,7 +3696,7 @@ table.ledger tr.locked td {
   min-height: 100vh;
   max-width: 640px;
   margin: 0 auto;
-  padding: 12px 14px calc(20px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 14px calc(84px + env(safe-area-inset-bottom, 0px));
   font-size: 16px;
   color: #000;
 }
