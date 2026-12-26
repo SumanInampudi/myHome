@@ -64,7 +64,8 @@ export function Dashboard() {
   const cashHeld = Math.max(cashCents, 0);
   const haveCents = bankHeld + cashHeld + owedCents;
   const scaleMax = Math.max(haveCents, oweCents, 1);
-  const netCents = bankCents + cashCents - oweCents;
+  const netCents = bankCents + cashCents;
+  const afterSettleCents = netCents - oweCents;
   const chartMax = Math.max(Math.abs(bankCents), Math.abs(cashCents), Math.abs(owedCents), Math.abs(oweCents), Math.abs(expensesCents), 1);
   const chartBars = [
     { label: "Bank", cents: bankCents, tone: "in" },
@@ -96,7 +97,11 @@ export function Dashboard() {
         <div className="worth-hero">
           <span>Net</span>
           <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
-          <small>Bank + Cash − I owe</small>
+          <small>Bank + Cash</small>
+          <p className="worth-after">
+            After I settle
+            <b className={afterSettleCents < 0 ? "out" : "in"}>{money(afterSettleCents)}</b>
+          </p>
         </div>
 
         <div className="worth-block">

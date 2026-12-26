@@ -6760,6 +6760,22 @@ b.owed {
   font-size: 12px;
 }
 
+.worth-after {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.worth-after b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 .worth-chart {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
