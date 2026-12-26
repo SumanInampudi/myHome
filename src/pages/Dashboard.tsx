@@ -59,8 +59,7 @@ export function Dashboard() {
   const cashHeld = Math.max(cashCents, 0);
   const haveCents = bankHeld + cashHeld + owedCents;
   const scaleMax = Math.max(haveCents, oweCents, 1);
-  const tilt = Math.max(-10, Math.min(10, ((oweCents - haveCents) / scaleMax) * 10));
-  const netCents = bankCents + cashCents + owedCents - oweCents;
+  const netCents = bankCents + cashCents - oweCents;
 
   return (
     <div className="page overview-page">
@@ -72,7 +71,7 @@ export function Dashboard() {
         <div className="worth-hero">
           <span>Net</span>
           <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
-          <small>Bank + Cash + Owed to me − I owe</small>
+          <small>Bank + Cash − I owe</small>
         </div>
 
         <div className="worth-block">
@@ -105,24 +104,6 @@ export function Dashboard() {
             <span><i className="fin-dot out" /> I owe</span>
             <strong className="out">{money(oweCents)}</strong>
           </Link>
-        </div>
-
-        <div className="worth-scale" aria-label="Balance scale">
-          <div className="scale-side">
-            <span>With you</span>
-            <strong className="in">{money(haveCents)}</strong>
-          </div>
-          <div className="scale-rig">
-            <div className="scale-beam" style={{ transform: `rotate(${tilt}deg)` }}>
-              <i />
-              <i />
-            </div>
-            <div className="scale-stand" />
-          </div>
-          <div className="scale-side end">
-            <span>I owe</span>
-            <strong className="out">{money(oweCents)}</strong>
-          </div>
         </div>
 
         <Link to="/books/expenses" className="worth-row expense-row">

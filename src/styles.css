@@ -2749,6 +2749,10 @@ tr.review-row td { background: transparent; border-top: 0; padding-top: 0; }
 
 .overview-page { position: relative; }
 
+.overview-page .page-head { margin-bottom: 10px; }
+
+.overview-page .page-head h1 { font-size: 22px; }
+
 .overview-stage {
   position: relative;
   display: grid;
@@ -6718,8 +6722,8 @@ b.owed {
 
 .worth-card {
   display: grid;
-  gap: 16px;
-  padding: 18px 16px 16px;
+  gap: 10px;
+  padding: 12px;
   background:
     radial-gradient(120% 80% at 0% 0%, rgba(var(--saffron-rgb), 0.12), transparent 46%),
     radial-gradient(90% 70% at 100% 0%, rgba(var(--lime-rgb), 0.12), transparent 42%),
@@ -6731,14 +6735,13 @@ b.owed {
 .worth-hero {
   display: grid;
   justify-items: center;
-  gap: 4px;
+  gap: 2px;
   text-align: center;
-  padding: 6px 8px 2px;
+  padding: 0 8px;
 }
 
 .worth-hero span,
-.worth-kicker,
-.scale-side span {
+.worth-kicker {
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
@@ -6747,7 +6750,7 @@ b.owed {
 }
 
 .worth-hero strong {
-  font-size: 34px;
+  font-size: 28px;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
@@ -6759,7 +6762,7 @@ b.owed {
 
 .worth-block {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .worth-bar {
@@ -6786,7 +6789,7 @@ b.owed {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 12px 12px;
+  padding: 8px 10px;
   background: rgba(15, 20, 28, 0.55);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -6809,69 +6812,7 @@ b.owed {
 
 .worth-row strong.owed { color: var(--navy); }
 
-.worth-scale {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr);
-  align-items: end;
-  gap: 8px;
-  padding: 14px 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: rgba(15, 20, 28, 0.45);
-}
-
-.scale-side {
-  display: grid;
-  gap: 4px;
-}
-
-.scale-side.end { text-align: right; }
-
-.scale-side strong {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.scale-rig {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  min-height: 78px;
-}
-
-.scale-beam {
-  position: relative;
-  width: 78px;
-  height: 8px;
-  margin-top: 8px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--lime), #d7dee8 50%, #f09890);
-  transform-origin: center center;
-  transition: transform 0.45s ease;
-}
-
-.scale-beam i {
-  position: absolute;
-  top: 8px;
-  width: 18px;
-  height: 12px;
-  border: 2px solid #d7dee8;
-  border-top: 0;
-  border-radius: 0 0 10px 10px;
-}
-
-.scale-beam i:first-child { left: 2px; }
-.scale-beam i:last-child { right: 2px; }
-
-.scale-stand {
-  width: 3px;
-  height: 22px;
-  border-radius: 999px;
-  background: #d7dee8;
-}
-
-.expense-row { margin-top: 2px; }
+.expense-row { margin-top: 0; }
 
 .theme-picker {
   margin: 18px 0;
