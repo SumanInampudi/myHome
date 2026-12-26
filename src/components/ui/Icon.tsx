@@ -6,6 +6,7 @@ const paths: Record<string, string> = {
   check: "M5 12l5 5L20 7",
   x: "M6 6l12 12M18 6 6 18",
   paperclip: "M8 12.5V7a4 4 0 0 1 8 0v9a3 3 0 0 1-6 0V8",
+  camera: "M4 8h3l2-2h6l2 2h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z",
   history: "M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v5l3 2",
   flag: "M6 3v18M6 4h11l-2.5 4L17 12H6",
   calendar: "M4 5h16v15H4zM4 10h16M8 3v4M16 3v4",
@@ -36,6 +37,9 @@ const paths: Record<string, string> = {
   tag: "M3 12V5h7l11 11-7 7L3 12zM7.5 8.5h.01",
   home: "M4 11 12 4l8 7v9h-6v-6H10v6H4z",
   pocket: "M7 3h10v3H7zM5 6h14v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6zM9 12h6",
+  prev: "M15 18l-6-6 6-6",
+  next: "M9 18l6-6-6-6",
+  refresh: "M21 12a9 9 0 1 1-2.64-6.36M21 4v6h-6",
   chart: "M4 19V5M4 19h16M8 16v-6M12 16V8M16 16v-3",
 };
 
