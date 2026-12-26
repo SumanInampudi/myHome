@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
-import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { PeekList, PeekRow } from "../components/PeekList";
+import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { formatDateShort, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
@@ -39,13 +40,6 @@ type ReceivablePage = {
 
 type Filter = "open" | "settled" | "all";
 
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
 function daysBetween(fromIso: string, toIso: string): number {
   const from = Date.parse(`${fromIso}T00:00:00Z`);
   const to = Date.parse(`${toIso}T00:00:00Z`);
@@ -68,17 +62,7 @@ function calcAccrued(entry: Receivable, asOfIso: string) {
 export function Receivables() {
   const { data, error, loading, reload } = useLoad(() => api<ReceivablePage>("/api/receivables"));
   const [filter, setFilter] = useState<Filter>("open");
-  const [phone, setPhone] = useState(() =>
-    typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches,
-  );
   const [detailId, setDetailId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 720px)");
-    const onChange = () => setPhone(mq.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -285,153 +269,18 @@ export function Receivables() {
                   ? "No settled entries yet."
                   : "No entries yet. Tap Add person to record money owed to you."}
             </p>
-          ) : phone ? (
-            <ul className="receivable-phone-list">
-              {visible.map((entry) => (
-                <li key={entry.id} className={entry.settled ? "receivable-phone-row settled" : "receivable-phone-row"}>
-                  <button type="button" className="receivable-phone-main" onClick={() => setDetailId(entry.id)}>
-                    <span className={entry.settled ? "receivable-avatar settled" : "receivable-avatar"} aria-hidden="true">
-                      {initialsOf(entry.personName)}
-                    </span>
-                    <span className="receivable-phone-name">{entry.personName}</span>
-                    <strong className={entry.settled ? "in" : "out"}>
-                      {entry.settled ? money(entry.amountCents) : money(entry.remainingCents)}
-                    </strong>
-                  </button>
-                  {!entry.settled ? (
-                    <Button
-                      tone="primary"
-                      className="icon-only-btn"
-                      onClick={() => beginPayment(entry)}
-                      aria-label={`Record repayment from ${entry.personName}`}
-                      title="Record repayment"
-                    >
-                      <Icon name="cash" />
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
           ) : (
-            <ul className="receivable-list">
-              {visible.map((entry) => {
-                const pct = entry.amountCents > 0 ? Math.min(100, Math.round((entry.paidCents / entry.amountCents) * 100)) : 0;
-                const overdue = !entry.settled && entry.dueOn && entry.dueOn < today;
-                const accrued = calcAccrued(entry, today);
-                return (
-                  <li key={entry.id} className={entry.settled ? "receivable-card settled" : "receivable-card"}>
-                    <div className="receivable-head">
-                      <div className="receivable-person">
-                        <span className={entry.settled ? "receivable-avatar settled" : "receivable-avatar"} aria-hidden="true">
-                          {initialsOf(entry.personName)}
-                        </span>
-                        <div>
-                          <div className="receivable-name-row">
-                            <h3>{entry.personName}</h3>
-                            {entry.interestRateMonthly > 0 ? (
-                              <span className="receivable-pill progress">{entry.interestRateMonthly}₹/mo</span>
-                            ) : null}
-                            {entry.locked ? (
-                              <span className="receivable-pill locked">
-                                <Icon name="lock" /> Locked
-                              </span>
-                            ) : null}
-                            {entry.settled ? (
-                              <span className="receivable-pill settled">
-                                <Icon name="check" /> Settled
-                              </span>
-                            ) : overdue ? (
-                              <span className="receivable-pill overdue">Overdue</span>
-                            ) : pct > 0 ? (
-                              <span className="receivable-pill progress">{pct}%</span>
-                            ) : null}
-                          </div>
-                          <p className="receivable-meta">
-                            <Icon name="calendar" /> {formatDateShort(entry.lentOn)}
-                            {entry.dueOn ? (
-                              <span className={overdue ? "receivable-due overdue" : "receivable-due"}>
-                                {" "}· Due {formatDateShort(entry.dueOn)}
-                              </span>
-                            ) : null}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="receivable-amt">
-                        <strong className={entry.settled ? "in" : "out"}>
-                          {entry.settled ? money(entry.amountCents) : money(entry.remainingCents)}
-                        </strong>
-                        <small>
-                          {entry.settled
-                            ? "Fully repaid"
-                            : entry.paidCents > 0
-                              ? `of ${money(entry.amountCents)}`
-                              : "Remaining"}
-                        </small>
-                      </div>
-                    </div>
-
-                    {!entry.settled && entry.interestRateMonthly > 0 ? (
-                      <p className="receivable-interest-banner">
-                        Accrued interest: <b className="in">{money(accrued.accruedCents)}</b>{" "}
-                        <span>
-                          ({accrued.days} {accrued.days === 1 ? "day" : "days"} · {money(accrued.dailyCents)}/day)
-                        </span>
-                      </p>
-                    ) : null}
-
-                    {entry.note ? <p className="receivable-note">{entry.note}</p> : null}
-
-                    <div className="receivable-bar" aria-hidden="true">
-                      <i style={{ width: `${pct}%` }} />
-                    </div>
-
-                    {entry.payments.length > 0 ? (
-                      <ul className="receivable-payments">
-                        {entry.payments.map((payment) => (
-                          <li key={payment.id}>
-                            <span className="receivable-pay-date">
-                              <Icon name="check" />
-                              {formatDateShort(payment.paidOn)}
-                              {payment.note ? ` · ${payment.note}` : ""}
-                            </span>
-                            <b className="in">
-                              {payment.amountCents > 0 ? `+${money(payment.amountCents)}` : "Interest only"}
-                              {payment.interestCents > 0 ? (
-                                <small className="receivable-interest"> (+{money(payment.interestCents)} int.)</small>
-                              ) : null}
-                            </b>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-
-                    <div className="receivable-actions">
-                      {!entry.settled ? (
-                        <Button
-                          tone="primary"
-                          className="icon-only-btn"
-                          onClick={() => beginPayment(entry)}
-                          aria-label="Record repayment"
-                          title="Record repayment"
-                        >
-                          <Icon name="cash" />
-                        </Button>
-                      ) : null}
-                      {!entry.locked ? (
-                        <>
-                          <Button className="icon-only-btn" onClick={() => beginEdit(entry)} aria-label="Edit" title="Edit">
-                            <Icon name="pencil" />
-                          </Button>
-                          <Button className="icon-only-btn" onClick={() => void lockEntry(entry)} aria-label="Lock" title="Lock">
-                            <Icon name="lock" />
-                          </Button>
-                        </>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <PeekList>
+              {visible.map((entry) => (
+                <PeekRow
+                  key={entry.id}
+                  title={entry.personName}
+                  meta={`${formatDateShort(entry.lentOn)}${entry.dueOn ? ` · Due ${formatDateShort(entry.dueOn)}` : ""}${entry.settled ? " · Settled" : ""}${entry.locked ? " · Locked" : ""}`}
+                  value={entry.settled ? money(entry.amountCents) : money(entry.remainingCents)}
+                  onOpen={() => setDetailId(entry.id)}
+                />
+              ))}
+            </PeekList>
           )}
         </>
       ) : null}
@@ -439,6 +288,7 @@ export function Receivables() {
       <BottomSheet
         open={Boolean(detailEntry)}
         title={detailEntry ? detailEntry.personName : "Details"}
+        dialog
         onClose={() => setDetailId(null)}
       >
         {detailEntry ? (
@@ -600,14 +450,12 @@ export function Receivables() {
               onChange={(event) => setNote(event.target.value)}
             />
           </Field>
-          <div className="sheet-actions">
-            <Button type="button" onClick={resetForm}>
-              Cancel
-            </Button>
-            <Button tone="primary" type="submit" disabled={saving}>
-              {saving ? "Saving…" : editing ? "Save changes" : "Add entry"}
-            </Button>
-          </div>
+          <SheetActions
+            saving={saving}
+            onCancel={resetForm}
+            actionLabel={editing ? "Save changes" : "Add entry"}
+            actionIcon={editing ? "check" : "plus"}
+          />
         </form>
       </BottomSheet>
 
@@ -644,14 +492,12 @@ export function Receivables() {
               onChange={(event) => setPayNote(event.target.value)}
             />
           </Field>
-          <div className="sheet-actions">
-            <Button type="button" onClick={() => setPaying(null)}>
-              Cancel
-            </Button>
-            <Button tone="primary" type="submit" disabled={paySaving}>
-              {paySaving ? "Saving…" : "Save repayment"}
-            </Button>
-          </div>
+          <SheetActions
+            saving={paySaving}
+            onCancel={() => setPaying(null)}
+            actionLabel="Save repayment"
+            actionIcon="check"
+          />
         </form>
       </BottomSheet>
     </div>

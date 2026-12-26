@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { confirmClosedMonth } from "../closedMonth";
-import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { DetailList, PeekList, PeekRow } from "../components/PeekList";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { CategoryLabel } from "../components/NamedLabel";
 import { categoryIcon } from "../categoryIcon";
 import { entryHref } from "../entryLinks";
@@ -38,6 +39,7 @@ export function Bills() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
+  const [detailId, setDetailId] = useState<string | null>(null);
   useTitle("Bills · My Pocket");
 
   const bills = [...(data?.bills ?? [])].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.dueOn.localeCompare(b.dueOn));
@@ -56,6 +58,7 @@ export function Bills() {
   }
 
   function beginEdit(bill: Bill) {
+    setDetailId(null);
     setPaying(null);
     setAdding(false);
     setEditing(bill.id);
@@ -111,6 +114,7 @@ export function Bills() {
   }
 
   function beginPay(bill: Bill) {
+    setDetailId(null);
     setAdding(false);
     setEditing(null);
     setPaying(bill.id);
@@ -125,6 +129,7 @@ export function Bills() {
   }
 
   const payingBill = bills.find((bill) => bill.id === paying) ?? null;
+  const detail = bills.find((bill) => bill.id === detailId) ?? null;
   const billSheetOpen = adding || Boolean(editing);
 
   async function pay(event: FormEvent, bill: Bill) {
@@ -178,14 +183,12 @@ export function Bills() {
         <span>Vendor</span>
         <input aria-label="Vendor" placeholder="Optional" maxLength={80} value={vendor} onChange={(event) => setVendor(event.target.value)} />
       </label>
-      <div className="sheet-actions">
-        <Button type="button" onClick={reset} disabled={saving}>
-          Cancel
-        </Button>
-        <Button tone="primary" type="submit" disabled={saving}>
-          {saving ? "Saving…" : editing ? "Save changes" : "Add bill"}
-        </Button>
-      </div>
+      <SheetActions
+        saving={saving}
+        onCancel={reset}
+        actionLabel={editing ? "Save changes" : "Add bill"}
+        actionIcon={editing ? "check" : "plus"}
+      />
     </form>
   );
 
@@ -197,21 +200,24 @@ export function Bills() {
         action={
           <div className="form-actions month-pick">
             <Button size="small" aria-label="Previous month" onClick={() => setMonth((value) => addMonths(value, -1))}>
-              ‹
+              <Icon name="prev" />
             </Button>
             <b>{formatMonthLong(month)}</b>
             <Button size="small" aria-label="Next month" onClick={() => setMonth((value) => addMonths(value, 1))}>
-              ›
+              <Icon name="next" />
             </Button>
             <Button
               tone="primary"
+              className="btn-icon"
               onClick={() => {
                 reset();
                 setAdding(true);
               }}
               disabled={adding}
+              aria-label="New bill"
+              title="New bill"
             >
-              <Icon name="plus" /> New bill
+              <Icon name="plus" />
             </Button>
           </div>
         }
@@ -219,68 +225,69 @@ export function Bills() {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError && !billSheetOpen && !paying ? <Banner tone="error">{formError}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
-      <div className="table-card panel compact-card">
-        {loading && !data ? <p className="empty">Loading bills…</p> : null}
-        {data && bills.length === 0 && !adding ? <p className="empty">No bills yet. Add rent, power, internet, or anything that repeats each month.</p> : null}
-        {bills.length > 0 ? (
-          <table className="ledger compact">
-            <thead>
-              <tr>
-                <th>Bill</th>
-                <th>Due</th>
-                <th>Status</th>
-                <th className="amount">Amount</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {bills.map((bill) => (
-                  <tr key={bill.id} className={`bill-${bill.status}${editing === bill.id ? " editing" : ""}`}>
-                    <td data-label="Bill">
-                      {bill.name}
-                      <span className="note">
-                        <CategoryLabel name={bill.categoryName} />
-                        {bill.vendor ? ` · ${bill.vendor}` : ""}
-                      </span>
-                    </td>
-                    <td data-label="Due">{formatDateLong(bill.dueOn)}</td>
-                    <td data-label="Status">
-                      <span className={`status-chip ${bill.status}`}>{statusText[bill.status]}</span>
-                      {bill.payment ? (
-                        <span className="note">
-                          <Link className="text-link" to={entryHref("expense", bill.payment.expenseId)}>
-                            {formatDateLong(bill.payment.paidOn)} · {bill.payment.paidByName}
-                          </Link>
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="amount" data-label="Amount">
-                      {money(bill.payment?.amountCents ?? bill.amountCents)}
-                    </td>
-                    <td className="actions" data-label="">
-                        <div className="row-actions">
-                          {!bill.payment && bill.active ? (
-                            <Button size="small" tone="primary" onClick={() => beginPay(bill)}>
-                              Mark paid
-                            </Button>
-                          ) : null}
-                          <Button size="small" onClick={() => void setActive(bill, !bill.active)}>
-                            {bill.active ? "Pause" : "Resume"}
-                          </Button>
-                          <button className="icon-btn" type="button" aria-label={`Edit ${bill.name}`} onClick={() => beginEdit(bill)}>
-                            <Icon name="pencil" />
-                          </button>
-                          <button className="icon-btn danger" type="button" aria-label={`Remove ${bill.name}`} onClick={() => void remove(bill)}>
-                            <Icon name="trash" />
-                          </button>
-                        </div>
-                    </td>
-                  </tr>
-              ))}
-            </tbody>
-          </table>
+      {loading && !data ? <p className="empty">Loading bills…</p> : null}
+      {data && bills.length === 0 && !adding ? <p className="empty">No bills yet. Add rent, power, internet, or anything that repeats each month.</p> : null}
+      {bills.length > 0 ? (
+        <PeekList>
+          {bills.map((bill) => (
+            <PeekRow
+              key={bill.id}
+              title={bill.name}
+              meta={statusText[bill.status]}
+              value={money(bill.payment?.amountCents ?? bill.amountCents)}
+              onOpen={() => setDetailId(bill.id)}
+            />
+          ))}
+        </PeekList>
+      ) : null}
+
+      <BottomSheet open={Boolean(detail)} title={detail?.name ?? "Bill"} dialog onClose={() => setDetailId(null)}>
+        {detail ? (
+          <div className="detail-sheet">
+            <DetailList
+              rows={[
+                { label: "Due", value: formatDateLong(detail.dueOn) },
+                { label: "Status", value: <span className={`status-chip ${detail.status}`}>{statusText[detail.status]}</span> },
+                { label: "Amount", value: money(detail.payment?.amountCents ?? detail.amountCents) },
+                { label: "Type", value: <CategoryLabel name={detail.categoryName} /> },
+                { label: "Vendor", value: detail.vendor || "—" },
+                {
+                  label: "Payment",
+                  value: detail.payment ? (
+                    <Link className="text-link" to={entryHref("expense", detail.payment.expenseId)}>
+                      {formatDateLong(detail.payment.paidOn)} · {detail.payment.paidByName}
+                    </Link>
+                  ) : (
+                    "Not paid"
+                  ),
+                },
+              ]}
+            />
+            <div className="detail-actions">
+              {!detail.payment && detail.active ? (
+                <button className="icon-btn" type="button" aria-label={`Mark ${detail.name} paid`} title="Mark paid" onClick={() => beginPay(detail)}>
+                  <Icon name="check" />
+                </button>
+              ) : null}
+              <button
+                className="icon-btn"
+                type="button"
+                aria-label={detail.active ? `Pause ${detail.name}` : `Resume ${detail.name}`}
+                title={detail.active ? "Pause" : "Resume"}
+                onClick={() => void setActive(detail, !detail.active)}
+              >
+                <Icon name={detail.active ? "pause" : "play"} />
+              </button>
+              <button className="icon-btn" type="button" aria-label={`Edit ${detail.name}`} title="Edit" onClick={() => beginEdit(detail)}>
+                <Icon name="pencil" />
+              </button>
+              <button className="icon-btn danger" type="button" aria-label={`Remove ${detail.name}`} title="Remove" onClick={() => void remove(detail)}>
+                <Icon name="trash" />
+              </button>
+            </div>
+          </div>
         ) : null}
-      </div>
+      </BottomSheet>
 
       <BottomSheet open={billSheetOpen} title={editing ? "Edit bill" : "New bill"} onClose={reset}>
         {formError ? <Banner tone="error">{formError}</Banner> : null}
@@ -303,14 +310,7 @@ export function Bills() {
               <span>Amount paid</span>
               <RupeeInput required aria-label="Amount paid" value={paidAmount} onChange={setPaidAmount} />
             </label>
-            <div className="sheet-actions">
-              <Button type="button" onClick={closePay} disabled={saving}>
-                Cancel
-              </Button>
-              <Button tone="primary" type="submit" disabled={saving}>
-                {saving ? "Saving…" : "Mark paid"}
-              </Button>
-            </div>
+            <SheetActions saving={saving} onCancel={closePay} actionLabel="Mark paid" actionIcon="check" />
           </form>
         ) : null}
       </BottomSheet>

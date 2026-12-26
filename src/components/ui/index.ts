@@ -11,6 +11,7 @@ export { Icon } from "./Icon";
 export { DateField, FileField, IndianDateInput, MoneyField, NoteField, RupeeInput, SelectInput, TextArea, TextInput } from "./inputs";
 export { PageHeader } from "./PageHeader";
 export { Panel } from "./Panel";
+export { SheetActions } from "./SheetActions";
 export { Stat } from "./Stat";
 export { TextButton, TextLink } from "./TextButton";
 export { useTitle } from "./useTitle";

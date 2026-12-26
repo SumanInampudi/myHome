@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
-import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { DetailList, PeekList, PeekRow } from "../components/PeekList";
+import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { formatDateShort, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
@@ -37,7 +38,9 @@ export function Cash() {
   const [openingCash, setOpeningCash] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [detailId, setDetailId] = useState<string | null>(null);
   useTitle("Cash · My Pocket");
+  const detail = data?.entries.find((entry) => entry.id === detailId) ?? null;
 
   function beginMove(next: "withdraw" | "deposit", entry?: Movement) {
     setEditing(entry ?? null);
@@ -164,46 +167,55 @@ export function Cash() {
           {data.entries.length === 0 ? (
             <p className="empty">No withdrawals yet. Record an ATM withdrawal to start the cash pocket.</p>
           ) : (
-            <ul className="receivable-list">
+            <PeekList>
               {data.entries.map((entry) => (
-                <li key={entry.id} className="receivable-card">
-                  <div className="receivable-head">
-                    <div>
-                      <div className="receivable-name-row">
-                        <h3>{entry.kind === "withdraw" ? "Withdrawn" : "Deposited to bank"}</h3>
-                        {entry.locked ? (
-                          <span className="receivable-pill locked"><Icon name="lock" /> Locked</span>
-                        ) : null}
-                      </div>
-                      <p className="receivable-meta">
-                        <Icon name="calendar" /> {formatDateShort(entry.movedOn)}
-                        {entry.note ? ` · ${entry.note}` : ""}
-                      </p>
-                    </div>
-                    <div className="receivable-amt">
-                      <strong className={entry.kind === "withdraw" ? "out" : "in"}>
-                        {entry.kind === "withdraw" ? "−" : "+"}
-                        {money(entry.amountCents)}
-                      </strong>
-                      <small>{entry.kind === "withdraw" ? "Bank → cash" : "Cash → bank"}</small>
-                    </div>
-                  </div>
-                  {!entry.locked ? (
-                    <div className="receivable-actions">
-                      <Button className="icon-only-btn" onClick={() => beginMove(entry.kind, entry)} aria-label="Edit" title="Edit">
-                        <Icon name="pencil" />
-                      </Button>
-                      <Button className="icon-only-btn" onClick={() => void lockMove(entry)} aria-label="Lock" title="Lock">
-                        <Icon name="lock" />
-                      </Button>
-                    </div>
-                  ) : null}
-                </li>
+                <PeekRow
+                  key={entry.id}
+                  title={entry.kind === "withdraw" ? "Withdrawn" : "Deposited to bank"}
+                  meta={`${formatDateShort(entry.movedOn)}${entry.note ? ` · ${entry.note}` : ""}${entry.locked ? " · Locked" : ""}`}
+                  value={`${entry.kind === "withdraw" ? "−" : "+"}${money(entry.amountCents)}`}
+                  onOpen={() => setDetailId(entry.id)}
+                />
               ))}
-            </ul>
+            </PeekList>
           )}
         </>
       ) : null}
+
+      <BottomSheet open={Boolean(detail)} title={detail ? (detail.kind === "withdraw" ? "Withdrawn" : "Deposited to bank") : "Cash"} dialog onClose={() => setDetailId(null)}>
+        {detail ? (
+          <div className="detail-sheet">
+            <DetailList
+              rows={[
+                { label: "Amount", value: `${detail.kind === "withdraw" ? "−" : "+"}${money(detail.amountCents)}` },
+                { label: "Date", value: formatDateShort(detail.movedOn) },
+                { label: "Move", value: detail.kind === "withdraw" ? "Bank → cash" : "Cash → bank" },
+                { label: "Note", value: detail.note || "—" },
+                { label: "Lock", value: detail.locked ? "Locked" : "Open" },
+              ]}
+            />
+            {!detail.locked ? (
+              <div className="detail-actions">
+                <button
+                  className="icon-btn"
+                  type="button"
+                  aria-label="Edit"
+                  title="Edit"
+                  onClick={() => {
+                    setDetailId(null);
+                    beginMove(detail.kind, detail);
+                  }}
+                >
+                  <Icon name="pencil" />
+                </button>
+                <button className="icon-btn" type="button" aria-label="Lock" title="Lock" onClick={() => void lockMove(detail)}>
+                  <Icon name="lock" />
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </BottomSheet>
 
       <BottomSheet
         open={sheet === "move"}
@@ -221,10 +233,7 @@ export function Cash() {
           <Field label="Note (optional)">
             <input maxLength={240} value={note} onChange={(event) => setNote(event.target.value)} placeholder="ATM, branch…" />
           </Field>
-          <div className="sheet-actions">
-            <Button type="button" onClick={() => setSheet(null)}>Cancel</Button>
-            <Button tone="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
-          </div>
+          <SheetActions saving={saving} onCancel={() => setSheet(null)} actionLabel="Save" actionIcon="check" />
         </form>
       </BottomSheet>
 
@@ -241,10 +250,7 @@ export function Cash() {
           <Field label="Cash (₹)">
             <RupeeInput value={openingCash} onChange={setOpeningCash} placeholder="0" />
           </Field>
-          <div className="sheet-actions">
-            <Button type="button" onClick={() => setSheet(null)}>Cancel</Button>
-            <Button tone="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save balances"}</Button>
-          </div>
+          <SheetActions saving={saving} onCancel={() => setSheet(null)} actionLabel="Save balances" actionIcon="check" />
         </form>
       </BottomSheet>
     </div>

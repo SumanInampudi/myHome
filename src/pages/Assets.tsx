@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
-import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { DetailList, PeekList, PeekRow } from "../components/PeekList";
+import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { entryHref } from "../entryLinks";
 import { formatDateLong, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
@@ -40,7 +41,9 @@ export function Assets() {
   const [expenseId, setExpenseId] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [detailId, setDetailId] = useState<string | null>(null);
   useTitle("Assets · My Pocket");
+  const detail = data?.assets.find((asset) => asset.id === detailId) ?? null;
 
   function reset() {
     setEditing(null);
@@ -115,13 +118,16 @@ export function Assets() {
         action={
           <Button
             tone="primary"
+            className="btn-icon"
             onClick={() => {
               reset();
               setOpen(true);
             }}
             disabled={open && !editing}
+            aria-label="New asset"
+            title="New asset"
           >
-            <Icon name="plus" /> New asset
+            <Icon name="plus" />
           </Button>
         }
       />
@@ -130,59 +136,76 @@ export function Assets() {
       {loading && !data ? <p className="empty">Loading assets…</p> : null}
       {data && data.assets.length === 0 && !open ? <p className="empty">No assets yet.</p> : null}
       {data && data.assets.length > 0 ? (
-        <div className="table-card panel compact-card">
-          <table className="ledger compact">
-            <thead>
-              <tr>
-                <th>Asset</th>
-                <th>Bought</th>
-                <th>Life</th>
-                <th className="amount">Cost</th>
-                <th className="amount">Book value</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data.assets.map((asset) => (
-                <tr key={asset.id}>
-                  <td data-label="Asset">
-                    {asset.name}
-                    {asset.expenseId ? (
-                      <span className="note">
-                        <Link className="text-link" to={entryHref("expense", asset.expenseId)}>
-                          {asset.expenseLabel ? `Expense: ${asset.expenseLabel.replace(/(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1")}` : "Linked expense"}
-                        </Link>
-                      </span>
-                    ) : null}
-                    {asset.note ? <span className="note">{asset.note}</span> : null}
-                  </td>
-                  <td data-label="Bought">{formatDateLong(asset.purchasedOn)}</td>
-                  <td data-label="Life">{asset.lifeMonths ? `${asset.lifeMonths} months · ${money(asset.monthlyCents)}/month` : "Kept at cost"}</td>
-                  <td className="amount" data-label="Cost">
-                    {money(asset.costCents)}
-                  </td>
-                  <td className="amount" data-label="Book value">
-                    {money(asset.bookCents)}
-                    <span className="share-track" aria-hidden="true">
-                      <i style={{ width: `${asset.costCents ? (asset.bookCents / asset.costCents) * 100 : 0}%` }} />
-                    </span>
-                  </td>
-                  <td className="actions" data-label="">
-                    <div className="row-actions">
-                      <button className="icon-btn" type="button" aria-label={`Edit ${asset.name}`} onClick={() => beginEdit(asset)}>
-                        <Icon name="pencil" />
-                      </button>
-                      <button className="icon-btn danger" type="button" aria-label={`Remove ${asset.name}`} onClick={() => void remove(asset)}>
-                        <Icon name="trash" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PeekList>
+          {data.assets.map((asset) => (
+            <PeekRow
+              key={asset.id}
+              title={asset.name}
+              meta={asset.lifeMonths ? `${asset.lifeMonths} months` : "Kept at cost"}
+              value={money(asset.bookCents)}
+              onOpen={() => setDetailId(asset.id)}
+            />
+          ))}
+        </PeekList>
       ) : null}
+
+      <BottomSheet open={Boolean(detail)} title={detail?.name ?? "Asset"} dialog onClose={() => setDetailId(null)}>
+        {detail ? (
+          <div className="detail-sheet">
+            <DetailList
+              rows={[
+                { label: "Bought", value: formatDateLong(detail.purchasedOn) },
+                { label: "Cost", value: money(detail.costCents) },
+                { label: "Book value", value: money(detail.bookCents) },
+                {
+                  label: "Life",
+                  value: detail.lifeMonths ? `${detail.lifeMonths} months · ${money(detail.monthlyCents)}/month` : "Kept at cost",
+                },
+                {
+                  label: "Expense",
+                  value: detail.expenseId ? (
+                    <Link className="text-link" to={entryHref("expense", detail.expenseId)}>
+                      {detail.expenseLabel ? detail.expenseLabel.replace(/(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1") : "Linked expense"}
+                    </Link>
+                  ) : (
+                    "Not linked"
+                  ),
+                },
+                { label: "Note", value: detail.note || "—" },
+              ]}
+            />
+            <span className="share-track" aria-hidden="true">
+              <i style={{ width: `${detail.costCents ? (detail.bookCents / detail.costCents) * 100 : 0}%` }} />
+            </span>
+            <div className="detail-actions">
+              <button
+                className="icon-btn"
+                type="button"
+                aria-label={`Edit ${detail.name}`}
+                title="Edit"
+                onClick={() => {
+                  setDetailId(null);
+                  beginEdit(detail);
+                }}
+              >
+                <Icon name="pencil" />
+              </button>
+              <button
+                className="icon-btn danger"
+                type="button"
+                aria-label={`Remove ${detail.name}`}
+                title="Remove"
+                onClick={() => {
+                  setDetailId(null);
+                  void remove(detail);
+                }}
+              >
+                <Icon name="trash" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </BottomSheet>
 
       <BottomSheet open={open} title={editing ? "Edit asset" : "New asset"} onClose={reset}>
         {formError ? <Banner tone="error">{formError}</Banner> : null}
@@ -213,14 +236,12 @@ export function Assets() {
           <Field label="Note" wide>
             <input maxLength={400} placeholder="Optional" value={note} onChange={(event) => setNote(event.target.value)} />
           </Field>
-          <div className="sheet-actions">
-            <Button type="button" onClick={reset} disabled={saving}>
-              Cancel
-            </Button>
-            <Button tone="primary" type="submit" disabled={saving}>
-              {saving ? "Saving…" : editing ? "Save changes" : "Add asset"}
-            </Button>
-          </div>
+          <SheetActions
+            saving={saving}
+            onCancel={reset}
+            actionLabel={editing ? "Save changes" : "Add asset"}
+            actionIcon={editing ? "check" : "plus"}
+          />
         </form>
       </BottomSheet>
     </div>

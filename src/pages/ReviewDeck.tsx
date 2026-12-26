@@ -176,7 +176,7 @@ export function ReviewDeck() {
         lede={loading ? "Loading…" : items.length ? `${items.length} flagged · ${cleared} cleared this visit` : "Nothing is flagged."}
         action={
           <Button size="small" onClick={() => void reload()}>
-            Refresh
+            <Icon name="refresh" /> Refresh
           </Button>
         }
       />

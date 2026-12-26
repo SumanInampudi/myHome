@@ -7,7 +7,8 @@ import { flyLeaf, flyMoney } from "../components/ledger/moneyFlight";
 import { EntryMenu, NoteName } from "../components/ledger/EntryMenu";
 import { LockControl } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
-import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { EmptyLeaf } from "../components/EmptyLeaf";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { formatDateLong, money, paiseToInput, todayISO } from "../format";
 import type { NamedOption, Revenue as RevenueEntry } from "../types";
 import { useFocusEntry } from "../useFocusEntry";
@@ -224,7 +225,11 @@ export function Revenue() {
 
   const editor = (
     <form className="expense-editor" onSubmit={(event) => void onSubmit(event)}>
-      {savedCue ? <p className="saved-cue" aria-live="polite">Saved · next line</p> : null}
+      {savedCue ? (
+        <p className="saved-cue" aria-live="polite">
+          <Icon name="check" /> Saved · next line
+        </p>
+      ) : null}
       <div className="expense-editor-main">
         <label className="exp-field exp-date">
           <span>Date</span>
@@ -259,14 +264,12 @@ export function Revenue() {
           <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
         <div className="expense-editor-foot">
-          <div className="sheet-actions">
-            <Button type="button" onClick={resetForm} disabled={saving}>
-              Cancel
-            </Button>
-            <Button tone="primary" type="submit" disabled={saving}>
-              {saving ? "Saving…" : editing ? "Save changes" : "Add revenue"}
-            </Button>
-          </div>
+          <SheetActions
+            saving={saving}
+            onCancel={resetForm}
+            actionLabel={editing ? "Save changes" : "Add revenue"}
+            actionIcon={editing ? "check" : "plus"}
+          />
         </div>
       </div>
     </form>
@@ -282,10 +285,10 @@ export function Revenue() {
         action={
           <div className="form-actions">
             <Link className="btn ghost" to="/books/revenue-components">
-              Components
+              <Icon name="tag" /> Components
             </Link>
-            <Button tone="primary" onClick={() => beginAdd()} disabled={adding}>
-              <Icon name="plus" /> New revenue
+            <Button tone="primary" className="btn-icon" onClick={() => beginAdd()} disabled={adding} aria-label="New revenue" title="New revenue">
+              <Icon name="plus" />
             </Button>
           </div>
         }
@@ -334,13 +337,17 @@ export function Revenue() {
               </div>
             </div>
             <div className="form-actions">
-              <Button size="small" onClick={() => beginAdd(selectedDay)} disabled={adding && receivedOn === selectedDay}>
-                <Icon name="plus" /> Add revenue
+              <Button tone="primary" className="btn-icon" onClick={() => beginAdd(selectedDay)} disabled={adding && receivedOn === selectedDay} aria-label="Add revenue" title="Add revenue">
+                <Icon name="plus" />
               </Button>
             </div>
           </header>
           <ul className="day-panel-list">
-            {selectedDayRevenue.length === 0 ? <li className="day-empty">No revenue this day.</li> : null}
+            {selectedDayRevenue.length === 0 ? (
+              <li className="day-empty">
+                <EmptyLeaf>No revenue this day.</EmptyLeaf>
+              </li>
+            ) : null}
             {selectedDayRevenue.map((entry) => (
                 <li
                   key={entry.id}

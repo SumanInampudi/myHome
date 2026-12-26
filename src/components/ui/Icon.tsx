@@ -41,6 +41,8 @@ const paths: Record<string, string> = {
   next: "M9 18l6-6-6-6",
   refresh: "M21 12a9 9 0 1 1-2.64-6.36M21 4v6h-6",
   chart: "M4 19V5M4 19h16M8 16v-6M12 16V8M16 16v-3",
+  pause: "M8 5h3v14H8zM13 5h3v14h-3z",
+  play: "M8 5v14l11-7z",
 };
 
 export type IconName = keyof typeof paths;

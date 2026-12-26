@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { Banner, Button, PageHeader, useTitle } from "../components/ui";
+import { DetailList, PeekList, PeekRow } from "../components/PeekList";
+import { Banner, BottomSheet, Button, Icon, PageHeader, useTitle } from "../components/ui";
 import { CategoryLabel } from "../components/NamedLabel";
 import { entryHref } from "../entryLinks";
 import { addMonths, formatDateLong, formatMonthLong, money, todayISO } from "../format";
@@ -24,6 +25,7 @@ type Show = "all" | "expense" | "investment" | "missing";
 export function Receipts() {
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
   const [show, setShow] = useState<Show>("all");
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const { data, error, loading } = useLoad(() => api<Wall>(`/api/receipt-wall?month=${month}`), month);
   useTitle("Receipts · My Pocket");
 
@@ -34,6 +36,8 @@ export function Receipts() {
   });
   const withReceipt = (data?.tiles ?? []).filter((tile) => tile.receiptName).length;
   const months = [...new Set([month, ...(data?.months ?? [])])].sort().reverse();
+  const detail = tiles.find((tile) => `${tile.kind}-${tile.id}` === openKey) ?? null;
+  const detailSrc = detail ? `/api/${detail.kind === "expense" ? "expenses" : "investments"}/${detail.id}/receipt` : "";
 
   return (
     <div className="page">
@@ -43,7 +47,7 @@ export function Receipts() {
         action={
           <div className="form-actions month-pick">
             <Button size="small" onClick={() => setMonth((value) => addMonths(value, -1))} aria-label="Previous month">
-              ‹
+              <Icon name="prev" />
             </Button>
             <select aria-label="Month" value={month} onChange={(event) => setMonth(event.target.value)}>
               {months.map((value) => (
@@ -53,7 +57,7 @@ export function Receipts() {
               ))}
             </select>
             <Button size="small" onClick={() => setMonth((value) => addMonths(value, 1))} aria-label="Next month">
-              ›
+              <Icon name="next" />
             </Button>
           </div>
         }
@@ -75,36 +79,60 @@ export function Receipts() {
       </div>
       {loading && !data ? <p className="empty">Loading receipts…</p> : null}
       {data && tiles.length === 0 ? <p className="empty">Nothing to show for {formatMonthLong(month)}.</p> : null}
-      <ul className="receipt-wall">
-        {tiles.map((tile) => {
-          const src = `/api/${tile.kind === "expense" ? "expenses" : "investments"}/${tile.id}/receipt`;
-          const image = tile.receiptType?.startsWith("image/");
-          return (
-            <li key={`${tile.kind}-${tile.id}`}>
-              <Link to={entryHref(tile.kind, tile.id)} className={tile.receiptName ? "wall-tile" : "wall-tile missing"} title={tile.note || tile.label}>
-                <span className="wall-face">
-                  {tile.receiptName && image ? <img src={src} alt={`Receipt ${tile.receiptName}`} loading="lazy" /> : null}
-                  {tile.receiptName && !image ? (
-                    <span className="wall-file">
-                      <b>PDF</b>
-                      <small>{tile.receiptName}</small>
-                    </span>
-                  ) : null}
-                  {!tile.receiptName ? <span className="wall-file">No receipt</span> : null}
-                </span>
-                <span className="wall-meta">
-                  <b>{money(tile.amountCents)}</b>
-                  <span>
-                    {tile.kind === "investment" ? "Investment · " : ""}
-                    {tile.kind === "expense" ? <CategoryLabel name={tile.label} /> : tile.label}
-                  </span>
-                  <small>{formatDateLong(tile.date)}</small>
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      {tiles.length > 0 ? (
+        <PeekList>
+          {tiles.map((tile) => {
+            const src = `/api/${tile.kind === "expense" ? "expenses" : "investments"}/${tile.id}/receipt`;
+            const image = tile.receiptType?.startsWith("image/");
+            return (
+              <PeekRow
+                key={`${tile.kind}-${tile.id}`}
+                title={tile.kind === "expense" ? <CategoryLabel name={tile.label} /> : tile.label}
+                meta={tile.receiptName ? tile.receiptName : "No receipt"}
+                value={money(tile.amountCents)}
+                lead={
+                  tile.receiptName && image ? (
+                    <img src={src} alt="" />
+                  ) : (
+                    <span>{tile.receiptName ? "PDF" : "—"}</span>
+                  )
+                }
+                onOpen={() => setOpenKey(`${tile.kind}-${tile.id}`)}
+              />
+            );
+          })}
+        </PeekList>
+      ) : null}
+
+      <BottomSheet open={Boolean(detail)} title={detail ? money(detail.amountCents) : "Receipt"} dialog onClose={() => setOpenKey(null)}>
+        {detail ? (
+          <div className="detail-sheet">
+            {detail.receiptName ? (
+              <a className="detail-receipt" href={detailSrc} target="_blank" rel="noreferrer">
+                {detail.receiptType?.startsWith("image/") ? <img src={detailSrc} alt={`Receipt ${detail.receiptName}`} /> : <span>{detail.receiptName}</span>}
+              </a>
+            ) : (
+              <p className="empty">No receipt on this entry.</p>
+            )}
+            <DetailList
+              rows={[
+                { label: "Date", value: formatDateLong(detail.date) },
+                { label: "Kind", value: detail.kind === "investment" ? "Investment" : "Expense" },
+                { label: "Name", value: detail.kind === "expense" ? <CategoryLabel name={detail.label} /> : detail.label },
+                { label: "Note", value: detail.note || "—" },
+                {
+                  label: "Entry",
+                  value: (
+                    <Link className="text-link" to={entryHref(detail.kind, detail.id)}>
+                      Open entry
+                    </Link>
+                  ),
+                },
+              ]}
+            />
+          </div>
+        ) : null}
+      </BottomSheet>
     </div>
   );
 }

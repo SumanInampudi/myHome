@@ -9,7 +9,8 @@ import { EntryMenu, NoteName } from "../components/ledger/EntryMenu";
 import { ReceiptLink } from "../components/ledger/ReceiptLink";
 import { LockControl } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
-import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
+import { EmptyLeaf } from "../components/EmptyLeaf";
 import { ExpenseCalendar } from "../components/ledger/ExpenseCalendar";
 import { LookupField } from "../components/ledger/LookupField";
 import { flyLeaf, flyMoney } from "../components/ledger/moneyFlight";
@@ -161,6 +162,16 @@ export function Expenses() {
     setSpentOn(todayISO());
     setReceiptFile(null);
     setFileKey((key) => key + 1);
+  }
+
+  function clearForm() {
+    setAmount("");
+    setCategoryId("");
+    setPaymentMethodId("");
+    setNote("");
+    setReceiptFile(null);
+    setFileKey((key) => key + 1);
+    setFormError("");
   }
 
   function beginAdd(day = selectedDay ?? todayISO()) {
@@ -380,7 +391,11 @@ export function Expenses() {
         else setFormError("Drop a JPG, PNG, WEBP, or PDF under 5 MB.");
       }}
     >
-      {savedCue ? <p className="saved-cue" aria-live="polite">Saved · next line</p> : null}
+      {savedCue ? (
+        <p className="saved-cue" aria-live="polite">
+          <Icon name="check" /> Saved · next line
+        </p>
+      ) : null}
       <div className="expense-editor-main">
         <label className="exp-field exp-date">
           <span>
@@ -388,31 +403,33 @@ export function Expenses() {
           </span>
           <IndianDateInput required label="Date" value={spentOn} onChange={setSpentOn} />
         </label>
-        <label className="exp-field exp-amount">
-          <span>
-            Amount <i aria-hidden="true">*</i>
-          </span>
-          <RupeeInput ref={amountRef} required value={amount} onChange={setAmount} />
-        </label>
-        <LookupField
-          className="exp-pay"
-          label="Payment"
-          required
-          options={data?.paymentMethods ?? []}
-          value={paymentMethodId}
-          onChange={setPaymentMethodId}
-          createNoun="payment method"
-          namePlaceholder="e.g. Card"
-          iconOf={paymentIcon}
-          onCreate={async (name) => {
-            const created = await api<{ id: string; name: string }>("/api/payment-methods", {
-              method: "POST",
-              body: JSON.stringify({ name }),
-            });
-            void reload();
-            return created;
-          }}
-        />
+        <div className="exp-amount-pay">
+          <label className="exp-field exp-amount">
+            <span>
+              Amount <i aria-hidden="true">*</i>
+            </span>
+            <RupeeInput ref={amountRef} required value={amount} onChange={setAmount} />
+          </label>
+          <LookupField
+            className="exp-pay"
+            label="Payment"
+            required
+            options={data?.paymentMethods ?? []}
+            value={paymentMethodId}
+            onChange={setPaymentMethodId}
+            createNoun="payment method"
+            namePlaceholder="e.g. Card"
+            iconOf={paymentIcon}
+            onCreate={async (name) => {
+              const created = await api<{ id: string; name: string }>("/api/payment-methods", {
+                method: "POST",
+                body: JSON.stringify({ name }),
+              });
+              void reload();
+              return created;
+            }}
+          />
+        </div>
         <LookupField
           className="exp-category"
           label="Category"
@@ -459,14 +476,13 @@ export function Expenses() {
             ) : null}
             {receiptFile ? <span className="file-name">{receiptFile.name}</span> : null}
           </div>
-          <div className="sheet-actions">
-            <Button type="button" onClick={resetForm} disabled={saving}>
-              Cancel
-            </Button>
-            <Button tone="primary" type="submit" disabled={saving}>
-              {saving ? "Saving…" : editing ? "Save changes" : "Add expense"}
-            </Button>
-          </div>
+          <SheetActions
+            saving={saving}
+            onCancel={resetForm}
+            onClear={clearForm}
+            actionLabel={editing ? "Save changes" : "Add expense"}
+            actionIcon={editing ? "check" : "plus"}
+          />
         </div>
       </div>
     </form>
@@ -536,9 +552,8 @@ export function Expenses() {
                 <strong>{formatDateLong(selectedDay)}</strong>
               </div>
               <div className="form-actions">
-                <Button size="small" onClick={() => beginAdd(selectedDay)} disabled={adding && spentOn === selectedDay}>
+                <Button tone="primary" className="btn-icon" onClick={() => beginAdd(selectedDay)} disabled={adding && spentOn === selectedDay} aria-label="Add expense" title="Add expense">
                   <Icon name="plus" />
-                  <span className="day-add-label">Add</span>
                 </Button>
                 {showWorkDone ? (
                   <Button tone="primary" size="small" onClick={workDone}>
@@ -550,7 +565,11 @@ export function Expenses() {
             <div className="day-report-sections">
               <section className="day-report-block">
                 <ul className="day-panel-list">
-                  {selectedDayEntries.length === 0 ? <li className="day-empty">No expenses this day.</li> : null}
+                  {selectedDayEntries.length === 0 ? (
+                    <li className="day-empty">
+                      <EmptyLeaf>No expenses this day.</EmptyLeaf>
+                    </li>
+                  ) : null}
                   {selectedDayEntries.map((entry) => (
                       <li
                         key={entry.id}

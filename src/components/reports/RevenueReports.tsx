@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { api } from "../../api";
 import { money } from "../../format";
 import type { Revenue } from "../../types";
-import { Banner, Boot, Button } from "../ui";
+import { Banner, Boot, Button, Icon } from "../ui";
 import { useLoad } from "../../useLoad";
 import { Constellation } from "./Constellation";
 import { MoneyTrend } from "./MoneyTrend";
@@ -76,7 +76,7 @@ export function RevenueReports({ period, from, to }: { period: PeriodId; from: s
       {error ? (
         <>
           <Banner tone="error">{error}</Banner>
-          <Button onClick={() => void reload()}>Try again</Button>
+          <Button onClick={() => void reload()}><Icon name="refresh" /> Try again</Button>
         </>
       ) : null}
 

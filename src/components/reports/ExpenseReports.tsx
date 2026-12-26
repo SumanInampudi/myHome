@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
 import { entryHref } from "../../entryLinks";
-import { formatDateLong, matchesExpenseSearch, money } from "../../format";
+import { formatDateLong, formatDateShort, matchesExpenseSearch, money, todayISO } from "../../format";
 import type { Expense } from "../../types";
 import { Banner, Boot, Button, Icon } from "../ui";
 import { CategoryLabel, PaymentLabel } from "../NamedLabel";
@@ -10,7 +10,18 @@ import { useLoad } from "../../useLoad";
 import { Constellation } from "./Constellation";
 import { MoneyTrend } from "./MoneyTrend";
 import { periodBounds, type PeriodId } from "./PeriodPicker";
-import { buildTrend, chooseTrendGrain, groupSums, weekdayTotals } from "./reportMath";
+import {
+  buildTrend,
+  buildTrendSeries,
+  chooseTrendGrain,
+  groupSums,
+  inclusiveDays,
+  previousPeriodBounds,
+  previousPeriodLabel,
+  trendBucket,
+  weekdayTotals,
+} from "./reportMath";
+import { SpendLine } from "./SpendLine";
 
 type ExpensePage = { entries: Expense[] };
 
@@ -34,6 +45,13 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
   const [slice, setSlice] = useState<Slice>({ category: null, payment: null });
   const [showAllTypes, setShowAllTypes] = useState(false);
   const [query, setQuery] = useState("");
+  const [focusDay, setFocusDay] = useState<string | null>(null);
+  const [chartKey, setChartKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFocusDay(null);
+    setChartKey(null);
+  }, [period, from, to]);
 
   const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
   const entries = data?.entries ?? [];
@@ -89,6 +107,39 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
     [period, dated, range.from, range.to],
   );
   const trend = useMemo(() => buildTrend(dated, grain, range.from, range.to), [dated, grain, range.from, range.to]);
+  const lineRows = useMemo(() => buildTrendSeries(dated, grain, range.from, range.to), [dated, grain, range.from, range.to]);
+  const spanDays = useMemo(() => {
+    if (range.from && range.to) return inclusiveDays(range.from, range.to);
+    const dates = dated.map((row) => row.date).sort();
+    if (dates.length === 0) return 1;
+    return inclusiveDays(dates[0], todayISO());
+  }, [dated, range.from, range.to]);
+  const useLine = spanDays > 7;
+  const previous = useMemo(() => previousPeriodBounds(period, range.from, range.to), [period, range.from, range.to]);
+  const previousCents = useMemo(() => {
+    if (!previous) return null;
+    return entries.reduce((sum, entry) => {
+      if (entry.spentOn < previous.from || entry.spentOn > previous.to) return sum;
+      if (!matchesExpenseSearch(query, entry)) return sum;
+      if (slice.category && entry.categoryName !== slice.category) return sum;
+      if (slice.payment && paymentKey(entry) !== slice.payment) return sum;
+      return sum + entry.amountCents;
+    }, 0);
+  }, [entries, previous, query, slice.category, slice.payment]);
+  const biggestDay = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const entry of filtered) totals.set(entry.spentOn, (totals.get(entry.spentOn) ?? 0) + entry.amountCents);
+    let best: { day: string; totalCents: number } | null = null;
+    for (const [day, total] of totals) {
+      if (!best || total > best.totalCents || (total === best.totalCents && day > best.day)) best = { day, totalCents: total };
+    }
+    return best;
+  }, [filtered]);
+  const largest = useMemo(() => {
+    return [...filtered]
+      .sort((a, b) => b.amountCents - a.amountCents || b.spentOn.localeCompare(a.spentOn) || a.note.localeCompare(b.note))
+      .slice(0, 3);
+  }, [filtered]);
   const byWeekday = useMemo(() => weekdayTotals(dated), [dated]);
 
   const dayTypes = useMemo(() => {
@@ -104,13 +155,17 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
 
   const weekdayPeak = Math.max(...byWeekday.map((row) => row.totalCents), 1);
   const hasSlice = slice.category != null || slice.payment != null;
-  const showLines = searching || Boolean(slice.category);
+  const showLines = searching || Boolean(slice.category) || Boolean(focusDay) || Boolean(chartKey);
   const slicedLines = useMemo(() => {
     if (!showLines) return [];
-    return [...filtered].sort(
-      (a, b) => b.spentOn.localeCompare(a.spentOn) || b.amountCents - a.amountCents || a.note.localeCompare(b.note),
-    );
-  }, [filtered, showLines]);
+    return [...filtered]
+      .filter((entry) => {
+        if (focusDay && entry.spentOn !== focusDay) return false;
+        if (chartKey && trendBucket(entry.spentOn, grain) !== chartKey) return false;
+        return true;
+      })
+      .sort((a, b) => b.spentOn.localeCompare(a.spentOn) || b.amountCents - a.amountCents || a.note.localeCompare(b.note));
+  }, [chartKey, filtered, focusDay, grain, showLines]);
 
   function toggleCategory(name: string) {
     setSlice((current) => ({ ...current, category: current.category === name ? null : name }));
@@ -127,7 +182,7 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
       {error ? (
         <>
           <Banner tone="error">{error}</Banner>
-          <Button onClick={() => void reload()}>Try again</Button>
+          <Button onClick={() => void reload()}><Icon name="refresh" /> Try again</Button>
         </>
       ) : null}
 
@@ -149,42 +204,92 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
             ) : null}
           </label>
 
-          <section className={`story-hero ${totalCents > 0 ? "down" : ""}`}>
-            <p className="story-kicker">Expense slice</p>
-            <strong>{money(totalCents)}</strong>
-            <p>
-              {filtered.length} {filtered.length === 1 ? "line" : "lines"}
-              {inPeriod.length !== filtered.length ? ` · from ${inPeriod.length} in period` : ""}
-              {searching ? " · search on" : ""}
-            </p>
-            {hasSlice || searching ? (
-              <p className="slice-active" aria-label="Active slices">
-                {searching ? <span>Search · {query.trim()}</span> : null}
-                {searching && hasSlice ? <span aria-hidden="true">·</span> : null}
-                {slice.category ? (
-                  <span>
-                    Type · <CategoryLabel name={slice.category} />
-                  </span>
-                ) : null}
-                {slice.category && slice.payment ? <span aria-hidden="true">·</span> : null}
-                {slice.payment ? (
-                  <span>
-                    Pay · <PaymentLabel name={paymentLabelForKey(entries, slice.payment)} />
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  className="text-btn"
-                  onClick={() => {
-                    setSlice({ category: null, payment: null });
-                    setQuery("");
-                  }}
-                >
-                  Clear
-                </button>
-              </p>
-            ) : null}
+          <section className="spend-cards" aria-label="Expense summary">
+            <article className={`spend-card${totalCents > 0 ? " down" : ""}`}>
+              <span>Spent</span>
+              <strong>{money(totalCents)}</strong>
+              <small>
+                {filtered.length} {filtered.length === 1 ? "line" : "lines"}
+                {inPeriod.length !== filtered.length ? ` · from ${inPeriod.length}` : ""}
+              </small>
+            </article>
+            <article className="spend-card">
+              <span>Vs {previous ? previousPeriodLabel(period) : "all time"}</span>
+              <strong className={previousCents != null && totalCents > previousCents ? "down" : previousCents != null && totalCents < previousCents ? "in" : ""}>
+                {previousCents == null
+                  ? money(totalCents)
+                  : totalCents === previousCents
+                    ? "Same"
+                    : money(Math.abs(totalCents - previousCents))}
+              </strong>
+              <small>
+                {previousCents == null
+                  ? "No earlier period to compare"
+                  : totalCents === previousCents
+                    ? `Same as ${previousPeriodLabel(period)}`
+                    : totalCents > previousCents
+                      ? `More than ${previousPeriodLabel(period)}`
+                      : `Less than ${previousPeriodLabel(period)}`}
+              </small>
+            </article>
+            <article className="spend-card">
+              <span>Daily average</span>
+              <strong>{money(Math.round(totalCents / Math.max(spanDays, 1)))}</strong>
+              <small>
+                Across {spanDays} {spanDays === 1 ? "day" : "days"}
+              </small>
+            </article>
+            {biggestDay ? (
+              <button
+                type="button"
+                className={`spend-card spend-card-btn${focusDay === biggestDay.day ? " on" : ""}`}
+                onClick={() => {
+                  setChartKey(null);
+                  setFocusDay((current) => (current === biggestDay.day ? null : biggestDay.day));
+                }}
+              >
+                <span>Biggest day</span>
+                <strong>{money(biggestDay.totalCents)}</strong>
+                <small>{formatDateShort(biggestDay.day)} · tap for lines</small>
+              </button>
+            ) : (
+              <article className="spend-card">
+                <span>Biggest day</span>
+                <strong>—</strong>
+                <small>No spend in this slice</small>
+              </article>
+            )}
           </section>
+
+          {hasSlice || searching || focusDay || chartKey ? (
+            <p className="slice-active" aria-label="Active slices">
+              {searching ? <span>Search · {query.trim()}</span> : null}
+              {slice.category ? (
+                <span>
+                  Type · <CategoryLabel name={slice.category} />
+                </span>
+              ) : null}
+              {slice.payment ? (
+                <span>
+                  Pay · <PaymentLabel name={paymentLabelForKey(entries, slice.payment)} />
+                </span>
+              ) : null}
+              {focusDay ? <span>Day · {formatDateShort(focusDay)}</span> : null}
+              {chartKey ? <span>Chart · {grain === "day" ? formatDateShort(chartKey) : chartKey}</span> : null}
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  setSlice({ category: null, payment: null });
+                  setQuery("");
+                  setFocusDay(null);
+                  setChartKey(null);
+                }}
+              >
+                Clear
+              </button>
+            </p>
+          ) : null}
 
           {filtered.length === 0 ? (
             <p className="empty">
@@ -194,6 +299,47 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
             </p>
           ) : (
             <>
+              {useLine ? (
+                <SpendLine grain={grain} rows={lineRows} picked={chartKey} onPick={(key) => {
+                  setFocusDay(null);
+                  setChartKey(key);
+                }} />
+              ) : (
+                <MoneyTrend
+                  key={`${period}-${grain}`}
+                  grain={grain}
+                  rows={trend}
+                  tone="out"
+                  picked={chartKey}
+                  onPick={(key) => {
+                    setFocusDay(null);
+                    setChartKey(key);
+                  }}
+                />
+              )}
+
+              <section className="settle-log story-panel">
+                <h2>Largest expenses</h2>
+                <p className="story-lede">The biggest lines in this slice.</p>
+                <ul>
+                  {largest.map((entry) => (
+                    <li key={entry.id}>
+                      <time dateTime={entry.spentOn}>{formatDateLong(entry.spentOn)}</time>
+                      <span>
+                        <span className="line-type">
+                          <CategoryLabel name={entry.categoryName} />
+                        </span>
+                        {entry.note.trim() ? <i>{entry.note}</i> : null}
+                      </span>
+                      <b className="amount-out">{money(entry.amountCents)}</b>
+                      <Link className="text-btn" to={entryHref("expense", entry.id)}>
+                        Open
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
               <div className="story-grid">
                 <section className="story-panel">
                   <h2>By type</h2>
@@ -298,8 +444,6 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
                   )}
                 </section>
               ) : null}
-
-              <MoneyTrend key={`${period}-${grain}`} grain={grain} rows={trend} tone="out" />
 
               <section className="story-panel">
                 <h2>Weekday pattern</h2>

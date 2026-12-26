@@ -4,7 +4,8 @@ import { api } from "../../api";
 import { entryHref } from "../../entryLinks";
 import { formatDateLong, money, shiftISODate, todayISO } from "../../format";
 import type { Expense, Investment, Revenue } from "../../types";
-import { Banner, Boot, Button } from "../ui";
+import { EmptyLeaf } from "../EmptyLeaf";
+import { Banner, Boot, Button, Icon } from "../ui";
 import { CategoryLabel, PaymentLabel } from "../NamedLabel";
 import { useLoad } from "../../useLoad";
 
@@ -117,14 +118,14 @@ export function DayTransactions() {
     <div className="day-tx">
       <div className="day-tx-nav" role="group" aria-label="Choose day">
         <Button size="small" aria-label="Previous day" onClick={() => pickDay(shiftISODate(day, -1))}>
-          ‹
+          <Icon name="prev" />
         </Button>
         <div className="day-tx-date">
           <strong>{label}</strong>
           <span>{isToday ? "All books activity" : "Earlier day"}</span>
         </div>
         <Button size="small" aria-label="Next day" disabled={isToday} onClick={() => pickDay(shiftISODate(day, 1))}>
-          ›
+          <Icon name="next" />
         </Button>
         {!isToday ? (
           <Button size="small" onClick={() => pickDay(today)}>
@@ -137,7 +138,7 @@ export function DayTransactions() {
       {error ? (
         <>
           <Banner tone="error">{error}</Banner>
-          <Button onClick={reloadAll}>Try again</Button>
+          <Button onClick={reloadAll}><Icon name="refresh" /> Try again</Button>
         </>
       ) : null}
 
@@ -169,7 +170,9 @@ export function DayTransactions() {
           </section>
 
           {lines.length === 0 ? (
-            <p className="empty">Nothing posted on {formatDateLong(day)}. Step back a day to scan earlier activity.</p>
+            <p className="empty">
+              <EmptyLeaf>Nothing posted on {formatDateLong(day)}. Step back a day to scan earlier activity.</EmptyLeaf>
+            </p>
           ) : (
             <section className="settle-log day-tx-log">
               <h2>Transactions</h2>

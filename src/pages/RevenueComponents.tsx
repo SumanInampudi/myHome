@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
-import { Banner, BottomSheet, Button, Icon, PageHeader, useTitle } from "../components/ui";
+import { DetailList, PeekList, PeekRow } from "../components/PeekList";
+import { Banner, BottomSheet, Button, Icon, PageHeader, SheetActions, useTitle } from "../components/ui";
 import type { NamedOption } from "../types";
 import { useLoad } from "../useLoad";
 
@@ -13,10 +14,12 @@ export function RevenueComponents() {
   const [editing, setEditing] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
   useTitle("Revenue components · My Pocket");
 
   const components = data?.components ?? [];
   const editingRow = components.find((component) => component.id === editing);
+  const detail = components.find((component) => component.id === detailId) ?? null;
   const sheetOpen = adding || Boolean(editing);
 
   function reset() {
@@ -71,69 +74,93 @@ export function RevenueComponents() {
         action={
           <Button
             tone="primary"
+            className="btn-icon"
             onClick={() => {
               reset();
               setAdding(true);
             }}
             disabled={adding}
+            aria-label="New component"
+            title="New component"
           >
-            <Icon name="plus" /> New component
+            <Icon name="plus" />
           </Button>
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError && !sheetOpen ? <Banner tone="error">{formError}</Banner> : null}
-      <div className="table-card panel compact-card">
-        {loading ? <p className="empty">Loading components…</p> : null}
-        {!loading && components.length === 0 && !adding ? <p className="empty">No revenue components yet.</p> : null}
-        {components.length > 0 ? (
-          <table className="ledger compact">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Used on</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {components.map((component) => (
-                <tr key={component.id} className={editing === component.id ? "editing" : undefined}>
-                  <td data-label="Name">{component.name}</td>
-                  <td data-label="Used on">
-                    {component.entryCount === 0
+      {loading ? <p className="empty">Loading components…</p> : null}
+      {!loading && components.length === 0 && !adding ? <p className="empty">No revenue components yet.</p> : null}
+      {components.length > 0 ? (
+        <PeekList>
+          {components.map((component) => (
+            <PeekRow
+              key={component.id}
+              title={component.name}
+              meta={
+                component.entryCount === 0
+                  ? "Not used"
+                  : component.entryCount === 1
+                    ? "1 revenue entry"
+                    : `${component.entryCount} revenue entries`
+              }
+              onOpen={() => setDetailId(component.id)}
+            />
+          ))}
+        </PeekList>
+      ) : null}
+
+      <BottomSheet open={Boolean(detail)} title={detail?.name ?? "Component"} dialog onClose={() => setDetailId(null)}>
+        {detail ? (
+          <div className="detail-sheet">
+            <DetailList
+              rows={[
+                { label: "Name", value: detail.name },
+                {
+                  label: "Used on",
+                  value:
+                    detail.entryCount === 0
                       ? "Not used"
-                      : component.entryCount === 1
+                      : detail.entryCount === 1
                         ? "1 revenue entry"
-                        : `${component.entryCount} revenue entries`}
-                  </td>
-                  <td className="actions" data-label="">
-                    <div className="row-actions">
-                      <button
-                        className="icon-btn"
-                        type="button"
-                        aria-label={`Edit ${component.name}`}
-                        onClick={() => {
-                          setAdding(false);
-                          setEditing(component.id);
-                          setName(component.name);
-                          setFormError("");
-                        }}
-                      >
-                        <Icon name="pencil" />
-                      </button>
-                      {component.entryCount === 0 && components.length > 1 ? (
-                        <button className="icon-btn danger" type="button" aria-label={`Remove ${component.name}`} onClick={() => void remove(component)}>
-                          <Icon name="trash" />
-                        </button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                        : `${detail.entryCount} revenue entries`,
+                },
+              ]}
+            />
+            <div className="detail-actions">
+              <button
+                className="icon-btn"
+                type="button"
+                aria-label={`Edit ${detail.name}`}
+                title="Edit"
+                onClick={() => {
+                  setDetailId(null);
+                  setAdding(false);
+                  setEditing(detail.id);
+                  setName(detail.name);
+                  setFormError("");
+                }}
+              >
+                <Icon name="pencil" />
+              </button>
+              {detail.entryCount === 0 && components.length > 1 ? (
+                <button
+                  className="icon-btn danger"
+                  type="button"
+                  aria-label={`Remove ${detail.name}`}
+                  title="Remove"
+                  onClick={() => {
+                    setDetailId(null);
+                    void remove(detail);
+                  }}
+                >
+                  <Icon name="trash" />
+                </button>
+              ) : null}
+            </div>
+          </div>
         ) : null}
-      </div>
+      </BottomSheet>
 
       <BottomSheet open={sheetOpen} title={editing ? "Edit component" : "New component"} onClose={reset}>
         {formError ? <Banner tone="error">{formError}</Banner> : null}
@@ -150,14 +177,12 @@ export function RevenueComponents() {
               onChange={(event) => setName(event.target.value)}
             />
           </label>
-          <div className="sheet-actions">
-            <Button type="button" onClick={reset} disabled={saving}>
-              Cancel
-            </Button>
-            <Button tone="primary" type="submit" disabled={saving}>
-              {saving ? "Saving…" : editing ? "Save changes" : "Add component"}
-            </Button>
-          </div>
+          <SheetActions
+            saving={saving}
+            onCancel={reset}
+            actionLabel={editing ? "Save changes" : "Add component"}
+            actionIcon={editing ? "check" : "plus"}
+          />
         </form>
       </BottomSheet>
     </div>

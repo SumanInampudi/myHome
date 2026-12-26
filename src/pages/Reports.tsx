@@ -6,7 +6,8 @@ import { ExpenseReports } from "../components/reports/ExpenseReports";
 import { PeriodPicker, periodBounds, type PeriodId } from "../components/reports/PeriodPicker";
 import { RevenueReports } from "../components/reports/RevenueReports";
 import { buildTrend, chooseTrendGrain, trendTitle } from "../components/reports/reportMath";
-import { Banner, Boot, Button, PageHeader, useTitle } from "../components/ui";
+import { EmptyLeaf } from "../components/EmptyLeaf";
+import { Banner, Boot, Button, Icon, PageHeader, useTitle } from "../components/ui";
 import { money, monthStartISO, todayISO } from "../format";
 import type { Expense, Revenue } from "../types";
 import { useLoad } from "../useLoad";
@@ -106,16 +107,20 @@ export function Reports() {
 
       <div className="report-menu" role="tablist" aria-label="Report views">
         <Button pressed={menu === "trend"} onClick={() => selectMenu("trend")}>
-          In & out
+          <Icon name="chart" />
+          <span>In & out</span>
         </Button>
         <Button pressed={menu === "expenses"} onClick={() => selectMenu("expenses")}>
-          Expense Reports
+          <Icon name="cash" />
+          <span>Expenses</span>
         </Button>
         <Button pressed={menu === "revenue"} onClick={() => selectMenu("revenue")}>
-          Revenue Reports
+          <Icon name="bank" />
+          <span>Revenue</span>
         </Button>
         <Button pressed={menu === "today"} onClick={() => selectMenu("today")}>
-          Today’s transactions
+          <Icon name="calendar" />
+          <span>Today</span>
         </Button>
       </div>
 
@@ -135,7 +140,9 @@ export function Reports() {
           {error ? (
             <>
               <Banner tone="error">{error}</Banner>
-              <Button onClick={reload}>Try again</Button>
+              <Button onClick={reload}>
+                <Icon name="refresh" /> Try again
+              </Button>
             </>
           ) : null}
 
@@ -150,7 +157,9 @@ export function Reports() {
                     : "Green came in. Soft red went out. The number under each bar is what you kept."}
               </p>
               {chart.length === 0 ? (
-                <p className="empty">No activity in this period yet.</p>
+                <p className="empty">
+                  <EmptyLeaf>No activity in this period yet.</EmptyLeaf>
+                </p>
               ) : (
                 <>
                   <div className="story-trend story-turn" key={`${period}-${grain}`} role="img" aria-label={copy.heading}>

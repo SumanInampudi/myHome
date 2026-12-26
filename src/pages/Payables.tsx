@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
-import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, useTitle } from "../components/ui";
+import { DetailList, PeekList, PeekRow } from "../components/PeekList";
+import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { formatDateShort, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
@@ -76,9 +77,11 @@ export function Payables() {
   const [payNote, setPayNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [detailId, setDetailId] = useState<string | null>(null);
   useTitle("I owe · My Pocket");
 
   const entries = data?.entries ?? [];
+  const detail = entries.find((entry) => entry.id === detailId) ?? null;
   const visible = useMemo(() => {
     if (filter === "open") return entries.filter((row) => !row.settled);
     if (filter === "settled") return entries.filter((row) => row.settled);
@@ -220,67 +223,89 @@ export function Payables() {
           {visible.length === 0 ? (
             <p className="empty">Nothing recorded here yet.</p>
           ) : (
-            <ul className="receivable-phone-list">
+            <PeekList>
               {visible.map((entry) => (
-                <li key={entry.id} className="receivable-card">
-                  <div className="receivable-head">
-                    <div>
-                      <div className="receivable-name-row">
-                        <h3>{entry.personName}</h3>
-                        {entry.interestRateMonthly > 0 ? <span className="receivable-pill progress">{entry.interestRateMonthly}₹/mo</span> : null}
-                        {entry.locked ? <span className="receivable-pill locked"><Icon name="lock" /> Locked</span> : null}
-                        {entry.settled ? <span className="receivable-pill settled"><Icon name="check" /> Settled</span> : null}
-                      </div>
-                      <p className="receivable-meta">
-                        <Icon name="calendar" /> {formatDateShort(entry.borrowedOn)} · {entry.receivedAs === "cash" ? "Cash" : "Bank"}
-                        {entry.dueOn ? ` · Due ${formatDateShort(entry.dueOn)}` : ""}
-                      </p>
-                    </div>
-                    <div className="receivable-amt">
-                      <strong className={entry.settled ? "in" : "out"}>{money(entry.settled ? entry.amountCents : entry.dueCents)}</strong>
-                      <small>{entry.settled ? "Settled" : entry.accruedCents > 0 ? `incl. ${money(entry.accruedCents)} interest` : `of ${money(entry.amountCents)}`}</small>
-                    </div>
-                  </div>
-                  {!entry.settled && entry.interestRateMonthly > 0 ? (
-                    <p className="receivable-note">
-                      Interest so far {money(entry.accruedCents)} at {entry.interestRateMonthly}₹ per ₹100 a month.
-                    </p>
-                  ) : null}
-                  {entry.note ? <p className="receivable-note">{entry.note}</p> : null}
-                  {entry.payments.length > 0 ? (
-                    <ul className="receivable-payments">
-                      {entry.payments.map((payment) => (
-                        <li key={payment.id}>
-                          <span className="receivable-pay-date">
-                            <Icon name="check" /> {formatDateShort(payment.paidOn)} · {payment.paidFrom === "cash" ? "Cash" : "Bank"}
-                          </span>
-                          <b className="out">
-                            {money(payment.amountCents)}
-                            {payment.interestCents > 0 ? ` + ${money(payment.interestCents)} int.` : ""}
-                          </b>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  <div className="receivable-actions">
-                    {!entry.settled ? (
-                      <Button tone="primary" className="icon-only-btn" onClick={() => beginPay(entry)} aria-label="Record payment" title="Record payment">
-                        <Icon name="cash" />
-                      </Button>
-                    ) : null}
-                    {!entry.locked ? (
-                      <>
-                        <Button className="icon-only-btn" onClick={() => beginEdit(entry)} aria-label="Edit" title="Edit"><Icon name="pencil" /></Button>
-                        <Button className="icon-only-btn" onClick={() => void lockEntry(entry)} aria-label="Lock" title="Lock"><Icon name="lock" /></Button>
-                      </>
-                    ) : null}
-                  </div>
-                </li>
+                <PeekRow
+                  key={entry.id}
+                  title={entry.personName}
+                  meta={`${formatDateShort(entry.borrowedOn)} · ${entry.receivedAs === "cash" ? "Cash" : "Bank"}${entry.settled ? " · Settled" : ""}${entry.locked ? " · Locked" : ""}`}
+                  value={money(entry.settled ? entry.amountCents : entry.dueCents)}
+                  onOpen={() => setDetailId(entry.id)}
+                />
               ))}
-            </ul>
+            </PeekList>
           )}
         </>
       ) : null}
+
+      <BottomSheet open={Boolean(detail)} title={detail?.personName ?? "I owe"} dialog onClose={() => setDetailId(null)}>
+        {detail ? (
+          <div className="detail-sheet">
+            <DetailList
+              rows={[
+                { label: "Borrowed", value: money(detail.amountCents) },
+                { label: "Still to pay", value: money(detail.settled ? 0 : detail.dueCents) },
+                { label: "Borrowed on", value: formatDateShort(detail.borrowedOn) },
+                { label: "Received as", value: detail.receivedAs === "cash" ? "Cash" : "Bank" },
+                { label: "Due", value: detail.dueOn ? formatDateShort(detail.dueOn) : "—" },
+                { label: "Interest", value: detail.interestRateMonthly > 0 ? `${detail.interestRateMonthly}₹ per ₹100 a month · so far ${money(detail.accruedCents)}` : "None" },
+                { label: "Note", value: detail.note || "—" },
+                { label: "Lock", value: detail.locked ? "Locked" : "Open" },
+              ]}
+            />
+            {detail.payments.length > 0 ? (
+              <ul className="receivable-payments">
+                {detail.payments.map((payment) => (
+                  <li key={payment.id}>
+                    <span className="receivable-pay-date">
+                      <Icon name="check" /> {formatDateShort(payment.paidOn)} · {payment.paidFrom === "cash" ? "Cash" : "Bank"}
+                    </span>
+                    <b className="out">
+                      {money(payment.amountCents)}
+                      {payment.interestCents > 0 ? ` + ${money(payment.interestCents)} int.` : ""}
+                    </b>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="detail-actions">
+              {!detail.settled ? (
+                <button
+                  className="icon-btn"
+                  type="button"
+                  aria-label="Record payment"
+                  title="Record payment"
+                  onClick={() => {
+                    setDetailId(null);
+                    beginPay(detail);
+                  }}
+                >
+                  <Icon name="cash" />
+                </button>
+              ) : null}
+              {!detail.locked ? (
+                <>
+                  <button
+                    className="icon-btn"
+                    type="button"
+                    aria-label="Edit"
+                    title="Edit"
+                    onClick={() => {
+                      setDetailId(null);
+                      beginEdit(detail);
+                    }}
+                  >
+                    <Icon name="pencil" />
+                  </button>
+                  <button className="icon-btn" type="button" aria-label="Lock" title="Lock" onClick={() => void lockEntry(detail)}>
+                    <Icon name="lock" />
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </BottomSheet>
 
       <BottomSheet open={sheet === "form"} title={editing ? "Edit" : "I owe"} onClose={() => setSheet(null)}>
         <form className="stack" onSubmit={(event) => void saveForm(event)}>
@@ -315,10 +340,7 @@ export function Payables() {
           <Field label="Note (optional)">
             <input maxLength={240} value={note} onChange={(event) => setNote(event.target.value)} />
           </Field>
-          <div className="sheet-actions">
-            <Button type="button" onClick={() => setSheet(null)}>Cancel</Button>
-            <Button tone="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
-          </div>
+          <SheetActions saving={saving} onCancel={() => setSheet(null)} actionLabel="Save" actionIcon="check" />
         </form>
       </BottomSheet>
 
@@ -355,10 +377,7 @@ export function Payables() {
           <Field label="Note (optional)">
             <input maxLength={240} value={payNote} onChange={(event) => setPayNote(event.target.value)} />
           </Field>
-          <div className="sheet-actions">
-            <Button type="button" onClick={() => setSheet(null)}>Cancel</Button>
-            <Button tone="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save payment"}</Button>
-          </div>
+          <SheetActions saving={saving} onCancel={() => setSheet(null)} actionLabel="Save payment" actionIcon="check" />
         </form>
       </BottomSheet>
     </div>

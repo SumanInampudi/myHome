@@ -7,11 +7,21 @@ export function BottomSheet({
   title,
   onClose,
   children,
+  dialog = false,
+  closeOnEscape = true,
+  wide = false,
+  autoFocus = true,
+  className,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
+  dialog?: boolean;
+  closeOnEscape?: boolean;
+  wide?: boolean;
+  autoFocus?: boolean;
+  className?: string;
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -28,33 +38,33 @@ export function BottomSheet({
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && closeOnEscape) {
         event.preventDefault();
         onClose();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, onClose, closeOnEscape]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !autoFocus) return;
     const root = panelRef.current;
     if (!root) return;
     const focusable = root.querySelector<HTMLElement>(
       'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
     );
     focusable?.focus({ preventScroll: true });
-  }, [open, title]);
+  }, [open, title, autoFocus]);
 
   if (!open || typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="bottom-sheet-root" role="presentation">
+    <div className={["bottom-sheet-root", dialog ? "dialog" : "", className].filter(Boolean).join(" ")} role="presentation">
       <button type="button" className="bottom-sheet-backdrop" aria-label="Close" onClick={onClose} />
       <div
         ref={panelRef}
-        className="bottom-sheet"
+        className={["bottom-sheet", dialog ? "dialog" : "", wide ? "wide" : ""].filter(Boolean).join(" ")}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
