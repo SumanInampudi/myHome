@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
+import { entryHref } from "../entryLinks";
 import { formatDateShort, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
@@ -10,6 +12,16 @@ type Movement = {
   movedOn: string;
   kind: "withdraw" | "deposit";
   amountCents: number;
+  note: string;
+  locked: boolean;
+};
+
+type CashActivity = {
+  id: string;
+  kind: "withdraw" | "deposit" | "expense" | "revenue" | "borrowed" | "repaid";
+  on: string;
+  amountCents: number;
+  title: string;
   note: string;
   locked: boolean;
 };
@@ -23,7 +35,25 @@ type CashPage = {
   withdrawnCents: number;
   depositedCents: number;
   entries: Movement[];
+  activity: CashActivity[];
 };
+
+const cashIn = new Set<CashActivity["kind"]>(["withdraw", "revenue", "borrowed"]);
+
+function activityHref(row: CashActivity): string | null {
+  if (row.kind === "expense") return entryHref("expense", row.id);
+  if (row.kind === "revenue") return entryHref("revenue", row.id);
+  if (row.kind === "borrowed" || row.kind === "repaid") return "/books/payables";
+  return null;
+}
+
+function activityLabel(row: CashActivity): string {
+  if (row.kind === "expense") return "Cash expense";
+  if (row.kind === "revenue") return "Cash received";
+  if (row.kind === "borrowed") return "Borrowed as cash";
+  if (row.kind === "repaid") return "Paid from cash";
+  return row.kind === "withdraw" ? "Bank → cash" : "Cash → bank";
+}
 
 export function Cash() {
   const { data, error, loading, reload } = useLoad(() => api<CashPage>("/api/cash"));
@@ -38,9 +68,23 @@ export function Cash() {
   const [openingCash, setOpeningCash] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailKey, setDetailKey] = useState<string | null>(null);
   useTitle("Cash · My Pocket");
-  const detail = data?.entries.find((entry) => entry.id === detailId) ?? null;
+  const activity =
+    data?.activity ??
+    (data?.entries ?? []).map((entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      on: entry.movedOn,
+      amountCents: entry.amountCents,
+      title: entry.kind === "withdraw" ? "Withdrawn" : "Deposited to bank",
+      note: entry.note,
+      locked: entry.locked,
+    }));
+  const detail = activity.find((row) => `${row.kind}-${row.id}` === detailKey) ?? null;
+  const detailMove = detail && (detail.kind === "withdraw" || detail.kind === "deposit")
+    ? data?.entries.find((entry) => entry.id === detail.id) ?? null
+    : null;
 
   function beginMove(next: "withdraw" | "deposit", entry?: Movement) {
     setEditing(entry ?? null);
@@ -110,7 +154,7 @@ export function Cash() {
     <div className="page">
       <PageHeader
         title="Cash"
-        lede="Cash in hand rises when revenue is received as Cash, or when you withdraw. It falls when you spend cash or deposit it back to the bank. Money friends owe you stays in Owed to me and does not reduce the bank."
+        lede="Withdrawals add to cash in hand. Cash expenses, and cash put back in the bank, reduce it. Bank and cash together stay the same until the cash is spent."
         action={
           <div className="cash-head-actions">
             <Button onClick={beginOpening} aria-label="Set opening balances" title="Set opening balances">
@@ -164,17 +208,17 @@ export function Cash() {
             </Button>
           </div>
 
-          {data.entries.length === 0 ? (
-            <p className="empty">No withdrawals yet. Record an ATM withdrawal to start the cash pocket.</p>
+          {activity.length === 0 ? (
+            <p className="empty">No cash activity yet. Record a withdrawal, then spend it with payment Cash.</p>
           ) : (
             <PeekList>
-              {data.entries.map((entry) => (
+              {activity.map((row) => (
                 <PeekRow
-                  key={entry.id}
-                  title={entry.kind === "withdraw" ? "Withdrawn" : "Deposited to bank"}
-                  meta={`${formatDateShort(entry.movedOn)}${entry.note ? ` · ${entry.note}` : ""}${entry.locked ? " · Locked" : ""}`}
-                  value={`${entry.kind === "withdraw" ? "−" : "+"}${money(entry.amountCents)}`}
-                  onOpen={() => setDetailId(entry.id)}
+                  key={`${row.kind}-${row.id}`}
+                  title={row.title}
+                  meta={`${formatDateShort(row.on)}${row.note ? ` · ${row.note}` : ""}${row.locked ? " · Locked" : ""}`}
+                  value={`${cashIn.has(row.kind) ? "+" : "−"}${money(row.amountCents)}`}
+                  onOpen={() => setDetailKey(`${row.kind}-${row.id}`)}
                 />
               ))}
             </PeekList>
@@ -182,19 +226,29 @@ export function Cash() {
         </>
       ) : null}
 
-      <BottomSheet open={Boolean(detail)} title={detail ? (detail.kind === "withdraw" ? "Withdrawn" : "Deposited to bank") : "Cash"} dialog onClose={() => setDetailId(null)}>
+      <BottomSheet open={Boolean(detail)} title={detail?.title ?? "Cash"} dialog onClose={() => setDetailKey(null)}>
         {detail ? (
           <div className="detail-sheet">
             <DetailList
               rows={[
-                { label: "Amount", value: `${detail.kind === "withdraw" ? "−" : "+"}${money(detail.amountCents)}` },
-                { label: "Date", value: formatDateShort(detail.movedOn) },
-                { label: "Move", value: detail.kind === "withdraw" ? "Bank → cash" : "Cash → bank" },
+                { label: "Amount", value: `${cashIn.has(detail.kind) ? "+" : "−"}${money(detail.amountCents)}` },
+                { label: "Date", value: formatDateShort(detail.on) },
+                { label: "Cash", value: activityLabel(detail) },
                 { label: "Note", value: detail.note || "—" },
-                { label: "Lock", value: detail.locked ? "Locked" : "Open" },
+                ...(detailMove ? [{ label: "Lock", value: detailMove.locked ? "Locked" : "Open" }] : []),
+                ...(activityHref(detail)
+                  ? [{
+                      label: "Entry",
+                      value: (
+                        <Link className="text-link" to={activityHref(detail)!}>
+                          Open entry
+                        </Link>
+                      ),
+                    }]
+                  : []),
               ]}
             />
-            {!detail.locked ? (
+            {detailMove && !detailMove.locked ? (
               <div className="detail-actions">
                 <button
                   className="icon-btn"
@@ -202,13 +256,13 @@ export function Cash() {
                   aria-label="Edit"
                   title="Edit"
                   onClick={() => {
-                    setDetailId(null);
-                    beginMove(detail.kind, detail);
+                    setDetailKey(null);
+                    beginMove(detailMove.kind, detailMove);
                   }}
                 >
                   <Icon name="pencil" />
                 </button>
-                <button className="icon-btn" type="button" aria-label="Lock" title="Lock" onClick={() => void lockMove(detail)}>
+                <button className="icon-btn" type="button" aria-label="Lock" title="Lock" onClick={() => void lockMove(detailMove)}>
                   <Icon name="lock" />
                 </button>
               </div>

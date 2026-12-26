@@ -19,6 +19,18 @@ type MovementRow = {
   amount_cents: number;
   note: string;
   locked: number;
+  created_at: string;
+};
+
+type CashActivity = {
+  id: string;
+  kind: "withdraw" | "deposit" | "expense" | "revenue" | "borrowed" | "repaid";
+  on: string;
+  amountCents: number;
+  title: string;
+  note: string;
+  locked: boolean;
+  createdAt: string;
 };
 
 function zeroOrMoney(value: unknown, label: string): number {
@@ -44,9 +56,9 @@ async function snapshot(db: BookDb) {
     .first<OpeningRow>();
   const from = opening?.opening_on ?? "0000-01-01";
 
-  const [movements, cashSpent, otherSpent, cashRevenue, bankRevenue, repaidPrincipal, allExpenses, borrowedBank, borrowedCash, paidBank, paidCash] = await Promise.all([
+  const [movements, cashSpent, otherSpent, cashRevenue, bankRevenue, repaidPrincipal, allExpenses, borrowedBank, borrowedCash, paidBank, paidCash, cashExpenses, cashIncomes, cashBorrowed, cashRepaid] = await Promise.all([
     db.prepare(
-      `SELECT id, moved_on, kind, amount_cents, note, COALESCE(locked, 0) AS locked
+      `SELECT id, moved_on, kind, amount_cents, note, COALESCE(locked, 0) AS locked, created_at
        FROM cash_movements
        WHERE moved_on >= ?
        ORDER BY moved_on DESC, created_at DESC`,
@@ -113,6 +125,45 @@ async function snapshot(db: BookDb) {
     )
       .bind(from)
       .first<{ total: number }>(),
+    db.prepare(
+      `SELECT e.id, e.spent_on, e.amount_cents, e.note, e.created_at, c.name AS category_name
+       FROM expenses e
+       JOIN expense_categories c ON c.id = e.category_id
+       LEFT JOIN payment_methods pm ON pm.id = e.payment_method_id
+       WHERE e.spent_on >= ?
+         AND lower(COALESCE(pm.name, '')) LIKE '%cash%'
+       ORDER BY e.spent_on DESC, e.created_at DESC`,
+    )
+      .bind(from)
+      .all<{ id: string; spent_on: string; amount_cents: number; note: string; created_at: string; category_name: string }>(),
+    db.prepare(
+      `SELECT r.id, r.received_on, r.amount_cents, r.note, r.created_at, c.name AS component_name
+       FROM revenues r
+       JOIN revenue_components c ON c.id = r.component_id
+       LEFT JOIN payment_methods pm ON pm.id = r.payment_method_id
+       WHERE r.received_on >= ?
+         AND lower(COALESCE(pm.name, '')) LIKE '%cash%'
+       ORDER BY r.received_on DESC, r.created_at DESC`,
+    )
+      .bind(from)
+      .all<{ id: string; received_on: string; amount_cents: number; note: string; created_at: string; component_name: string }>(),
+    db.prepare(
+      `SELECT id, person_name, borrowed_on, amount_cents, note, created_at
+       FROM payables
+       WHERE borrowed_on >= ? AND received_as = 'cash'
+       ORDER BY borrowed_on DESC, created_at DESC`,
+    )
+      .bind(from)
+      .all<{ id: string; person_name: string; borrowed_on: string; amount_cents: number; note: string; created_at: string }>(),
+    db.prepare(
+      `SELECT p.id, p.paid_on, p.amount_cents, p.note, p.created_at, b.person_name
+       FROM payable_payments p
+       JOIN payables b ON b.id = p.payable_id
+       WHERE p.paid_on >= ? AND p.paid_from = 'cash' AND p.amount_cents > 0
+       ORDER BY p.paid_on DESC, p.created_at DESC`,
+    )
+      .bind(from)
+      .all<{ id: string; paid_on: string; amount_cents: number; note: string; created_at: string; person_name: string }>(),
   ]);
 
   let withdrawnCents = 0;
@@ -167,7 +218,72 @@ async function snapshot(db: BookDb) {
     withdrawnCents,
     depositedCents,
     entries,
+    activity: cashActivity(entries, movements.results, cashExpenses.results, cashIncomes.results, cashBorrowed.results, cashRepaid.results),
   };
+}
+
+function cashActivity(
+  entries: { id: string; movedOn: string; kind: "withdraw" | "deposit"; amountCents: number; note: string; locked: boolean }[],
+  movements: MovementRow[],
+  expenses: { id: string; spent_on: string; amount_cents: number; note: string; created_at: string; category_name: string }[],
+  revenues: { id: string; received_on: string; amount_cents: number; note: string; created_at: string; component_name: string }[],
+  borrowed: { id: string; person_name: string; borrowed_on: string; amount_cents: number; note: string; created_at: string }[],
+  repaid: { id: string; paid_on: string; amount_cents: number; note: string; created_at: string; person_name: string }[],
+): CashActivity[] {
+  const created = new Map(movements.map((row) => [row.id, row.created_at]));
+  const rows: CashActivity[] = [
+    ...entries.map((entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      on: entry.movedOn,
+      amountCents: entry.amountCents,
+      title: entry.kind === "withdraw" ? "Withdrawn" : "Deposited to bank",
+      note: entry.note,
+      locked: entry.locked,
+      createdAt: created.get(entry.id) ?? "",
+    })),
+    ...expenses.map((row) => ({
+      id: row.id,
+      kind: "expense" as const,
+      on: row.spent_on,
+      amountCents: row.amount_cents,
+      title: row.category_name,
+      note: row.note,
+      locked: false,
+      createdAt: row.created_at,
+    })),
+    ...revenues.map((row) => ({
+      id: row.id,
+      kind: "revenue" as const,
+      on: row.received_on,
+      amountCents: row.amount_cents,
+      title: row.component_name,
+      note: row.note,
+      locked: false,
+      createdAt: row.created_at,
+    })),
+    ...borrowed.map((row) => ({
+      id: row.id,
+      kind: "borrowed" as const,
+      on: row.borrowed_on,
+      amountCents: row.amount_cents,
+      title: `Borrowed from ${row.person_name}`,
+      note: row.note,
+      locked: false,
+      createdAt: row.created_at,
+    })),
+    ...repaid.map((row) => ({
+      id: row.id,
+      kind: "repaid" as const,
+      on: row.paid_on,
+      amountCents: row.amount_cents,
+      title: `Paid ${row.person_name}`,
+      note: row.note,
+      locked: false,
+      createdAt: row.created_at,
+    })),
+  ];
+  return rows.sort((a, b) => b.on.localeCompare(a.on) || b.createdAt.localeCompare(a.createdAt));
 }
 
 export function registerCash(app: Hono<AppEnv>): void {
