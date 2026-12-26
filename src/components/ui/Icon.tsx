@@ -43,6 +43,10 @@ const paths: Record<string, string> = {
   chart: "M4 19V5M4 19h16M8 16v-6M12 16V8M16 16v-3",
   pause: "M8 5h3v14H8zM13 5h3v14h-3z",
   play: "M8 5v14l11-7z",
+  document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
+  upload: "M12 20V9M7 14l5-5 5 5M5 4h14",
 };
 
 export type IconName = keyof typeof paths;

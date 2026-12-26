@@ -18,9 +18,9 @@ const Reports = lazy(() => import("./pages/Reports").then((module) => ({ default
 const Password = lazy(() => import("./pages/Password").then((module) => ({ default: module.Password })));
 const Receipts = lazy(() => import("./pages/Receipts").then((module) => ({ default: module.Receipts })));
 const ReviewDeck = lazy(() => import("./pages/ReviewDeck").then((module) => ({ default: module.ReviewDeck })));
-const SiteMode = lazy(() => import("./pages/SiteMode").then((module) => ({ default: module.SiteMode })));
 const Bills = lazy(() => import("./pages/Bills").then((module) => ({ default: module.Bills })));
 const Assets = lazy(() => import("./pages/Assets").then((module) => ({ default: module.Assets })));
+const Documents = lazy(() => import("./pages/Documents").then((module) => ({ default: module.Documents })));
 const Settlement = lazy(() => import("./pages/Settlement").then((module) => ({ default: module.Settlement })));
 
 export function App() {
@@ -45,10 +45,9 @@ export function App() {
           <Route path="/books/review" element={<ReviewDeck />} />
           <Route path="/books/bills" element={<Bills />} />
           <Route path="/books/assets" element={<Assets />} />
+          <Route path="/books/documents" element={<Documents />} />
           <Route path="/books/settlement" element={<Settlement />} />
-        </Route>
-        <Route element={<Private bare />}>
-          <Route path="/books/site" element={<SiteMode />} />
+          <Route path="/books/site" element={<ToExpenses />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
@@ -60,18 +59,11 @@ function Screen({ children }: { children: ReactNode }) {
   return <Suspense fallback={<Boot />}>{children}</Suspense>;
 }
 
-function Private({ bare = false }: { bare?: boolean }) {
+function Private() {
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return <Boot />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  if (bare) {
-    return (
-      <Suspense fallback={<Boot />}>
-        <Outlet />
-      </Suspense>
-    );
-  }
   return (
     <Shell>
       <Suspense fallback={<Boot inline label="Loading…" />}>
@@ -79,6 +71,11 @@ function Private({ bare = false }: { bare?: boolean }) {
       </Suspense>
     </Shell>
   );
+}
+
+function ToExpenses() {
+  const { search } = useLocation();
+  return <Navigate to={`/books/expenses${search}`} replace />;
 }
 
 function ScrollToTop() {

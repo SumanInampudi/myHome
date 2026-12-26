@@ -9,6 +9,8 @@ export function SiteCalendar({
   today,
   selectedDay,
   spendByDay,
+  revenueByDay,
+  flaggedDays,
   onMonthChange,
   onSelectDay,
 }: {
@@ -16,6 +18,8 @@ export function SiteCalendar({
   today: string;
   selectedDay: string;
   spendByDay: Map<string, { count: number; totalCents: number }>;
+  revenueByDay?: Map<string, { count: number; totalCents: number }>;
+  flaggedDays?: Set<string>;
   onMonthChange: (month: string) => void;
   onSelectDay: (day: string) => void;
 }) {
@@ -23,6 +27,13 @@ export function SiteCalendar({
   const weeks: ({ date: string; day: number } | null)[][] = [];
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
   const markedDays = cells.filter((cell) => cell && (spendByDay.get(cell.date)?.count ?? 0) > 0).length;
+  let monthOut = 0;
+  let monthIn = 0;
+  for (const cell of cells) {
+    if (!cell) continue;
+    monthOut += spendByDay.get(cell.date)?.totalCents ?? 0;
+    monthIn += revenueByDay?.get(cell.date)?.totalCents ?? 0;
+  }
 
   return (
     <section className="site-cal" aria-label="Expense days">
@@ -33,6 +44,12 @@ export function SiteCalendar({
         <div>
           <strong>{formatMonthLong(month)}</strong>
           <small>{markedDays === 1 ? "1 day with expenses" : `${markedDays} days with expenses`}</small>
+          {revenueByDay ? (
+            <small className="site-cal-totals">
+              <span className="out">Out {moneyWhole(monthOut)}</span>
+              <span className="in">In {moneyWhole(monthIn)}</span>
+            </small>
+          ) : null}
         </div>
         <button type="button" className="site-cal-nav" aria-label="Next month" onClick={() => onMonthChange(addMonths(month, 1))}>
           <Icon name="next" />
@@ -51,6 +68,9 @@ export function SiteCalendar({
               if (!cell) return <span key={`empty-${weekIndex}-${index}`} className="site-cal-day empty" />;
               const spend = spendByDay.get(cell.date);
               const hasExpense = Boolean(spend && spend.count > 0);
+              const income = revenueByDay?.get(cell.date);
+              const hasIncome = Boolean(income && income.count > 0);
+              const flagged = Boolean(flaggedDays?.has(cell.date));
               const selected = selectedDay === cell.date;
               const isToday = cell.date === today;
               return (
@@ -58,7 +78,7 @@ export function SiteCalendar({
                   key={cell.date}
                   type="button"
                   role="gridcell"
-                  className={["site-cal-day", hasExpense ? "has-expense pulse" : "", selected ? "selected" : "", isToday ? "today" : ""]
+                  className={["site-cal-day", hasExpense ? "has-expense pulse" : "", hasIncome ? "has-income" : "", selected ? "selected" : "", isToday ? "today" : ""]
                     .filter(Boolean)
                     .join(" ")}
                   data-site-day={cell.date}
@@ -66,11 +86,17 @@ export function SiteCalendar({
                   aria-label={[
                     formatDateLong(cell.date),
                     hasExpense ? `${spend!.count} ${spend!.count === 1 ? "expense" : "expenses"}, ${moneyWhole(spend!.totalCents)}` : "no expenses",
-                  ].join(", ")}
+                    hasIncome ? `income ${moneyWhole(income!.totalCents)}` : "",
+                    flagged ? "needs review" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
                   onClick={() => onSelectDay(cell.date)}
                 >
                   <span>{cell.day}</span>
                   {hasExpense ? <small>{moneyShort(spend!.totalCents)}</small> : <i aria-hidden="true" />}
+                  {hasIncome ? <b className="site-cal-in" aria-hidden="true" title={`In ${moneyWhole(income!.totalCents)}`} /> : null}
+                  {flagged ? <b className="site-cal-flag" aria-hidden="true" title="Needs review" /> : null}
                 </button>
               );
             })}
@@ -82,7 +108,11 @@ export function SiteCalendar({
           Today
         </button>
       ) : (
-        <p className="site-cal-hint">Marked days have expenses. Tap a day to open it.</p>
+        <p className="site-cal-hint">
+          {revenueByDay
+            ? `Marked days have expenses; a green dot means income${flaggedDays?.size ? ", an amber dot means review" : ""}. Tap a day to open it.`
+            : "Marked days have expenses. Tap a day to open it."}
+        </p>
       )}
     </section>
   );

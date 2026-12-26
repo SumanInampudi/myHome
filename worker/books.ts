@@ -71,6 +71,11 @@ export function registerBooks(app: Hono<AppEnv>) {
     });
   });
 
+  app.get("/api/review-count", async (c) => {
+    const row = await c.get("db").prepare("SELECT COUNT(*) AS n FROM expenses WHERE needs_review = 1").first<{ n: number }>();
+    return c.json({ expenses: numberOf(row?.n) });
+  });
+
   app.get("/api/review-queue", async (c) => {
     const db = c.get("db");
     const [rows, expenseLogs, investmentLogs, revenueLogs, closedMonths] = await Promise.all([

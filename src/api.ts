@@ -87,9 +87,10 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-export async function upload<T>(path: string, file: File): Promise<T> {
+export async function upload<T>(path: string, file: File, fields?: Record<string, string>): Promise<T> {
   const body = new FormData();
   body.set("file", file);
+  for (const [key, value] of Object.entries(fields ?? {})) body.set(key, value);
 
   let response: Response;
   try {

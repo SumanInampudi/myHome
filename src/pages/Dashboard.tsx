@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { Banner, Boot, Button, useTitle } from "../components/ui";
+import { Banner, Boot, Button, Icon, useTitle } from "../components/ui";
+import { expiryText, useDocumentAlerts } from "../documentAlerts";
 import { money } from "../format";
 import { useLoad } from "../useLoad";
 
@@ -43,6 +44,7 @@ export function Dashboard() {
     ]);
     return { cash, receivables, payables };
   });
+  const documentAlerts = useDocumentAlerts();
   useTitle("Overview · My Pocket");
 
   if (loading) return <Boot inline label="Loading…" />;
@@ -141,6 +143,29 @@ export function Dashboard() {
           <strong className="out">{money(expensesCents)}</strong>
         </Link>
       </section>
+
+      {documentAlerts.count > 0 ? (
+        <section className="doc-reminders" aria-label="Documents expiring soon">
+          <header>
+            <h2>
+              <Icon name="document" /> Documents
+            </h2>
+            <Link className="text-btn" to="/books/documents">
+              {documentAlerts.count === 1 ? "1 expiring soon" : `${documentAlerts.count} expiring soon`}
+            </Link>
+          </header>
+          <ul>
+            {documentAlerts.items.slice(0, 3).map((item) => (
+              <li key={item.id}>
+                <Link to={`/books/documents?focus=${item.id}`}>
+                  <span>{item.title}</span>
+                  <b className={item.daysLeft < 0 ? "expired" : undefined}>{expiryText(item.daysLeft)}</b>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

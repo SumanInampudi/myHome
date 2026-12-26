@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { api } from "../api";
 import { useAuth } from "../auth";
+import { useDocumentAlerts } from "../documentAlerts";
 import { Icon } from "./ui";
 import type { IconName } from "./ui/Icon";
 
 const tabs: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/books", label: "Home", icon: "home", end: true },
-  { to: "/books/site", label: "Site Mode", icon: "power" },
+  { to: "/books/expenses", label: "Expenses", icon: "cash" },
   { to: "/books/revenue", label: "Income", icon: "bank" },
   { to: "/books/receivables", label: "Owed", icon: "labour" },
 ];
@@ -16,7 +18,6 @@ const menuGroups: { label: string; links: { to: string; label: string; icon: Ico
   {
     label: "Money",
     links: [
-      { to: "/books/expenses", label: "Expenses", icon: "cash" },
       { to: "/books/cash", label: "Cash", icon: "cash" },
       { to: "/books/payables", label: "I owe", icon: "flag" },
       { to: "/books/bills", label: "Bills", icon: "calendar" },
@@ -25,6 +26,7 @@ const menuGroups: { label: string; links: { to: string; label: string; icon: Ico
   {
     label: "Records",
     links: [
+      { to: "/books/documents", label: "Documents", icon: "document" },
       { to: "/books/receipts", label: "Receipts", icon: "paperclip" },
       { to: "/books/assets", label: "Assets", icon: "equipment" },
     ],
@@ -52,11 +54,34 @@ export function PhoneNav() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [flaggedExpenses, setFlaggedExpenses] = useState(0);
+  const documentAlerts = useDocumentAlerts();
   const menuActive = menuLinks.some((link) => pathname.startsWith(link.to));
 
   useEffect(() => {
     setMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    let live = true;
+    api<{ expenses: number }>("/api/review-count")
+      .then((result) => {
+        if (live) setFlaggedExpenses(result.expenses);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [pathname]);
+
+  useEffect(() => {
+    function onCount(event: Event) {
+      const count = (event as CustomEvent<number>).detail;
+      if (typeof count === "number") setFlaggedExpenses(count);
+    }
+    window.addEventListener("evleaf:review-count", onCount);
+    return () => window.removeEventListener("evleaf:review-count", onCount);
+  }, []);
 
   async function signOut() {
     await logout();
@@ -85,6 +110,11 @@ export function PhoneNav() {
                     <NavLink key={link.to} to={link.to}>
                       <Icon name={link.icon} />
                       <span>{link.label}</span>
+                      {link.to === "/books/documents" && documentAlerts.count > 0 ? (
+                        <b className="menu-count" aria-label={`${documentAlerts.count} expiring soon`}>
+                          {documentAlerts.count}
+                        </b>
+                      ) : null}
                     </NavLink>
                   ))}
                 </div>
@@ -100,13 +130,37 @@ export function PhoneNav() {
 
       <nav className="phone-tabs" aria-label="Main">
         {tabs.map((tab) => (
-          <NavLink key={tab.to} to={tab.to} end={tab.end}>
-            <Icon name={tab.icon} />
+          <NavLink
+            key={tab.to}
+            to={tab.to}
+            end={tab.end}
+            aria-label={tab.to === "/books/expenses" && flaggedExpenses > 0 ? `${tab.label}, ${flaggedExpenses} need review` : undefined}
+          >
+            <span className="phone-tab-icon">
+              <Icon name={tab.icon} />
+              {tab.to === "/books/expenses" && flaggedExpenses > 0 ? (
+                <b className="phone-tab-badge" aria-hidden="true">
+                  {flaggedExpenses > 99 ? "99+" : flaggedExpenses}
+                </b>
+              ) : null}
+            </span>
             <span>{tab.label}</span>
           </NavLink>
         ))}
-        <button type="button" className={menuOpen || menuActive ? "active" : undefined} onClick={() => setMenuOpen(true)}>
-          <Icon name="more" />
+        <button
+          type="button"
+          className={menuOpen || menuActive ? "active" : undefined}
+          aria-label={documentAlerts.count > 0 ? `Menu, ${documentAlerts.count} documents expiring soon` : undefined}
+          onClick={() => setMenuOpen(true)}
+        >
+          <span className="phone-tab-icon">
+            <Icon name="more" />
+            {documentAlerts.count > 0 ? (
+              <b className="phone-tab-badge" aria-hidden="true">
+                {documentAlerts.count > 99 ? "99+" : documentAlerts.count}
+              </b>
+            ) : null}
+          </span>
           <span>Menu</span>
         </button>
       </nav>

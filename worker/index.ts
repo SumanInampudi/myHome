@@ -25,6 +25,7 @@ import cashSql from "../migrations/0023_cash_pocket.sql?raw";
 import revenuePaymentSql from "../migrations/0024_revenue_payment.sql?raw";
 import payablesSql from "../migrations/0025_payables.sql?raw";
 import payableInterestSql from "../migrations/0026_payable_interest.sql?raw";
+import documentsSql from "../migrations/0027_documents.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
@@ -34,6 +35,7 @@ import { mondayOf } from "./pure";
 import { billsNeedingAction, chargingStats, registerStation } from "./station";
 import { registerReceivables } from "./receivables";
 import { registerCash } from "./cash";
+import { registerDocuments } from "./documents";
 import { registerPayables } from "./payables";
 import {
   attentionItems,
@@ -120,6 +122,7 @@ function ensureDb(db: BookDb): Promise<void> {
       .then(() => applyScript(db, revenuePaymentSql))
       .then(() => applyScript(db, payablesSql))
       .then(() => applyScript(db, payableInterestSql))
+      .then(() => applyScript(db, documentsSql))
       .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
@@ -898,6 +901,7 @@ registerStation(app);
 registerReceivables(app);
 registerCash(app);
 registerPayables(app);
+registerDocuments(app);
 
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 

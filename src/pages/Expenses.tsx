@@ -1,28 +1,47 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type RefObject } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, upload, errorMessage } from "../api";
-import { categoryFamily } from "../categoryFamily";
 import { categoryIcon } from "../categoryIcon";
 import { paymentIcon } from "../paymentIcon";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
-import { EntryMenu, NoteName } from "../components/ledger/EntryMenu";
-import { ReceiptLink } from "../components/ledger/ReceiptLink";
-import { LockControl } from "../components/ledger/RowActions";
-import { ReviewThread } from "../components/ledger/ReviewThread";
-import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
+import { CountMoney } from "../components/CountMoney";
 import { EmptyLeaf } from "../components/EmptyLeaf";
-import { ExpenseCalendar } from "../components/ledger/ExpenseCalendar";
-import { LookupField } from "../components/ledger/LookupField";
-import { flyLeaf, flyMoney } from "../components/ledger/moneyFlight";
-import { formatDateLong, money, paiseToInput, todayISO } from "../format";
+import { flyMoney } from "../components/ledger/moneyFlight";
+import { ReviewThread } from "../components/ledger/ReviewThread";
+import { SiteCalendar } from "../components/ledger/SiteCalendar";
+import { CategoryLabel } from "../components/NamedLabel";
+import { DetailList } from "../components/PeekList";
+import { BottomSheet, Icon, IndianDateInput, RupeeInput, useTitle } from "../components/ui";
+import { SheetActions } from "../components/ui/SheetActions";
+import { formatDateLong, formatDateShort, formatDateTime, money, paiseToInput, shiftISODate, todayISO } from "../format";
 import type { Expense, NamedOption, Revenue } from "../types";
 import { useLoad } from "../useLoad";
-import { useStickyBannerOffset } from "../useStickyBanner";
 
 type ExpensePage = { entries: Expense[]; categories: NamedOption[]; paymentMethods: NamedOption[]; closedMonths: string[] };
 type RevenuePage = { entries: Revenue[] };
 
+const TYPE_CHIP_LIMIT = 3;
+const QUICK_AMOUNTS = ["1000", "2000", "5000", "10000"];
 const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+
+function paymentShort(name: string): string {
+  const key = name.trim().toLowerCase();
+  if (key === "bank transfer" || key === "bank") return "Bank";
+  return name;
+}
+
+function amountToPaise(value: string): number | null {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round(n * 100);
+}
+
+function typeChoices(categories: NamedOption[], frequentTypes: NamedOption[], showAll: boolean, selectedId: string): NamedOption[] {
+  const base = showAll ? categories : frequentTypes;
+  const selected = categories.find((category) => category.id === selectedId);
+  if (selected && !base.some((category) => category.id === selected.id)) return [selected, ...base];
+  return base;
+}
 
 function receiptFileOf(file: File | undefined | null): File | null {
   if (!file) return null;
@@ -30,88 +49,432 @@ function receiptFileOf(file: File | undefined | null): File | null {
   return file;
 }
 
+function receiptDrop(onFile: (file: File) => void, onError: (message: string) => void) {
+  return {
+    onDragOver(event: DragEvent<HTMLFormElement>) {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      event.currentTarget.classList.add("dragging");
+    },
+    onDragLeave(event: DragEvent<HTMLFormElement>) {
+      event.currentTarget.classList.remove("dragging");
+    },
+    onDrop(event: DragEvent<HTMLFormElement>) {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      event.currentTarget.classList.remove("dragging");
+      const file = receiptFileOf(event.dataTransfer.files?.[0]);
+      if (file) onFile(file);
+      else onError("Drop a JPG, PNG, WEBP, or PDF under 5 MB.");
+    },
+  };
+}
+
+function NewOptionRow({
+  inputRef,
+  placeholder,
+  label,
+  value,
+  onChange,
+  busy,
+  onCreate,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  placeholder: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  busy: boolean;
+  onCreate: () => void;
+}) {
+  return (
+    <div className="site-new-type">
+      <input
+        ref={inputRef}
+        maxLength={80}
+        placeholder={placeholder}
+        value={value}
+        disabled={busy}
+        aria-label={label}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            onCreate();
+          }
+        }}
+      />
+      <button className="site-btn ghost" type="button" disabled={busy} onClick={onCreate}>
+        {busy ? "…" : "Add"}
+      </button>
+    </div>
+  );
+}
+
+function SiteExpenseFields({
+  date,
+  onDate,
+  amount,
+  onAmount,
+  paymentMethodId,
+  onPayment,
+  categoryId,
+  onCategory,
+  note,
+  onNote,
+  file,
+  onFile,
+  fileKey,
+  existingReceipt,
+  onRemoveReceipt,
+  paymentMethods,
+  typeChips,
+  hiddenTypeCount,
+  showAllTypes,
+  onShowAllTypes,
+  newTypeOpen,
+  onNewTypeOpen,
+  newTypeName,
+  onNewTypeName,
+  newPayOpen,
+  onNewPayOpen,
+  newPayName,
+  onNewPayName,
+  creating,
+  onCreateType,
+  onCreatePay,
+  amountRef,
+  newTypeRef,
+  newPayRef,
+  detailsOpen,
+  onDetailsOpen,
+}: {
+  date?: string;
+  onDate?: (value: string) => void;
+  amount: string;
+  onAmount: (value: string) => void;
+  paymentMethodId: string;
+  onPayment: (value: string) => void;
+  categoryId: string;
+  onCategory: (value: string) => void;
+  note: string;
+  onNote: (value: string) => void;
+  file: File | null;
+  onFile: (value: File | null) => void;
+  fileKey: number;
+  existingReceipt?: { id: string; name: string } | null;
+  onRemoveReceipt?: () => void;
+  paymentMethods: NamedOption[];
+  typeChips: NamedOption[];
+  hiddenTypeCount: number;
+  showAllTypes: boolean;
+  onShowAllTypes: (value: boolean) => void;
+  newTypeOpen: boolean;
+  onNewTypeOpen: (value: boolean) => void;
+  newTypeName: string;
+  onNewTypeName: (value: string) => void;
+  newPayOpen: boolean;
+  onNewPayOpen: (value: boolean) => void;
+  newPayName: string;
+  onNewPayName: (value: string) => void;
+  creating: boolean;
+  onCreateType: () => void;
+  onCreatePay: () => void;
+  amountRef?: RefObject<HTMLInputElement | null>;
+  newTypeRef: RefObject<HTMLInputElement | null>;
+  newPayRef: RefObject<HTMLInputElement | null>;
+  detailsOpen: boolean;
+  onDetailsOpen: (value: boolean) => void;
+}) {
+  return (
+    <>
+      {date !== undefined && onDate ? (
+        <section className="site-card" aria-label="Date">
+          <label className="site-field site-date-field">
+            <span>
+              Date <i aria-hidden="true">*</i>
+            </span>
+            <IndianDateInput required label="Date" value={date} onChange={onDate} />
+          </label>
+        </section>
+      ) : null}
+      <section className="site-card" aria-label="Money">
+        <div className="site-amount-pay">
+          <label className="site-field site-amount-field">
+            <span>Amount ₹</span>
+            <RupeeInput ref={amountRef} required className="" value={amount} onChange={onAmount} />
+          </label>
+          <div className="site-pay-pick">
+            <span className="site-chip-label">
+              Payment <i aria-hidden="true">*</i>
+            </span>
+            <div className="site-type-chips site-pay-chips" role="group" aria-label="Payment method">
+              {paymentMethods.map((method) => {
+                const icon = paymentIcon(method.name);
+                return (
+                  <button
+                    key={method.id}
+                    type="button"
+                    className={paymentMethodId === method.id ? "on" : undefined}
+                    aria-pressed={paymentMethodId === method.id}
+                    aria-label={method.name}
+                    title={method.name}
+                    onClick={() => onPayment(method.id)}
+                  >
+                    {icon ? <Icon name={icon} /> : null}
+                    <small>{paymentShort(method.name)}</small>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="more"
+                aria-expanded={newPayOpen}
+                aria-label="New payment method"
+                title="New payment method"
+                onClick={() => {
+                  onNewPayOpen(!newPayOpen);
+                  onNewPayName("");
+                }}
+              >
+                <Icon name="plus" />
+              </button>
+            </div>
+          </div>
+        </div>
+        {newPayOpen ? (
+          <NewOptionRow
+            inputRef={newPayRef}
+            placeholder="e.g. Card"
+            label="New payment method name"
+            value={newPayName}
+            onChange={onNewPayName}
+            busy={creating}
+            onCreate={onCreatePay}
+          />
+        ) : null}
+        <div className="site-quick-amounts" role="group" aria-label="Quick amounts">
+          {QUICK_AMOUNTS.map((value) => (
+            <button key={value} type="button" onClick={() => onAmount(value)}>
+              ₹{Number(value).toLocaleString("en-IN")}
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="site-card" aria-label="Spend">
+        <div className="site-type-pick">
+          <span className="site-chip-label">
+            Type <i aria-hidden="true">*</i>
+          </span>
+          <div className="site-type-chips" role="group" aria-label="Expense type">
+            {typeChips.map((category) => (
+              <button
+                key={category.id}
+                type="button"
+                className={categoryId === category.id ? "on" : undefined}
+                aria-pressed={categoryId === category.id}
+                onClick={() => onCategory(category.id)}
+              >
+                <Icon name={categoryIcon(category.name)} />
+                {category.name}
+              </button>
+            ))}
+            {!showAllTypes && hiddenTypeCount > 0 ? (
+              <button type="button" className="more" onClick={() => onShowAllTypes(true)}>
+                More
+              </button>
+            ) : null}
+            {showAllTypes && hiddenTypeCount > 0 ? (
+              <button type="button" className="more" onClick={() => onShowAllTypes(false)}>
+                Less
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="more"
+              aria-expanded={newTypeOpen}
+              onClick={() => {
+                onNewTypeOpen(!newTypeOpen);
+                onNewTypeName("");
+              }}
+            >
+              + New
+            </button>
+          </div>
+          {newTypeOpen ? (
+            <NewOptionRow
+              inputRef={newTypeRef}
+              placeholder="e.g. Sand"
+              label="New type name"
+              value={newTypeName}
+              onChange={onNewTypeName}
+              busy={creating}
+              onCreate={onCreateType}
+            />
+          ) : null}
+        </div>
+      </section>
+      <section className="site-card" aria-label="Details">
+        <button type="button" className="site-details-toggle" aria-expanded={detailsOpen} onClick={() => onDetailsOpen(!detailsOpen)}>
+          <span>Note or receipt</span>
+          {note || file || existingReceipt ? <small>Added</small> : null}
+        </button>
+        {detailsOpen ? (
+          <div className="site-details-row">
+            <input maxLength={400} placeholder="What was it for?" aria-label="Note" value={note} onChange={(event) => onNote(event.target.value)} />
+            <label className="site-receipt-btn" aria-label="Add receipt" title="Add receipt">
+              <Icon name="camera" />
+              <input key={fileKey} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
+            </label>
+            {file ? (
+              <span className="site-file">{file.name}</span>
+            ) : existingReceipt ? (
+              <span className="site-file site-file-existing">
+                <a href={`/api/expenses/${existingReceipt.id}/receipt`} target="_blank" rel="noreferrer">
+                  <Icon name="paperclip" /> {existingReceipt.name}
+                </a>
+                {onRemoveReceipt ? (
+                  <button className="text-btn" type="button" onClick={onRemoveReceipt}>
+                    Remove
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+    </>
+  );
+}
+
 export function Expenses() {
-  const { data, error, loading, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
+  const { data, error, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
   const { data: revenueData } = useLoad(() => api<RevenuePage>("/api/revenues"));
-  const [amount, setAmount] = useState("");
-  const [spentOn, setSpentOn] = useState(todayISO);
-  const [note, setNote] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [fileKey, setFileKey] = useState(0);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [formError, setFormError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [reviewOpen, setReviewOpen] = useState<string | null>(null);
-  const [savedCue, setSavedCue] = useState(false);
-  const [paymentMethodId, setPaymentMethodId] = useState("");
-  const [flashId, setFlashId] = useState<string | null>(null);
-  const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [calendarCollapsed, setCalendarCollapsed] = useState(false);
-  const [showWorkDone, setShowWorkDone] = useState(false);
-  const [calGrew, setCalGrew] = useState(false);
-  const [lockPopId, setLockPopId] = useState<string | null>(null);
-  const [clipTick, setClipTick] = useState(0);
-  const [clipNodId, setClipNodId] = useState<string | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = searchParams.get("focus");
   const [returnTo, setReturnTo] = useState<string | null>(null);
+  const [amount, setAmount] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [spentOn, setSpentOn] = useState(todayISO);
+  const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileKey, setFileKey] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [saved, setSaved] = useState("");
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [lockPopId, setLockPopId] = useState<string | null>(null);
+  const [dayGlow, setDayGlow] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailPanel, setDetailPanel] = useState<"review" | "history" | null>(null);
+  const [detailError, setDetailError] = useState("");
+  const [clipNodId, setClipNodId] = useState<string | null>(null);
+  const [sheetMode, setSheetMode] = useState<"add" | "edit" | null>(null);
+  const [editDirect, setEditDirect] = useState(false);
+  const [sheetSpentOn, setSheetSpentOn] = useState(todayISO);
+  const [sheetAmount, setSheetAmount] = useState("");
+  const [sheetCategoryId, setSheetCategoryId] = useState("");
+  const [sheetPaymentMethodId, setSheetPaymentMethodId] = useState("");
+  const [sheetNote, setSheetNote] = useState("");
+  const [sheetFile, setSheetFile] = useState<File | null>(null);
+  const [sheetFileKey, setSheetFileKey] = useState(0);
+  const [sheetSaving, setSheetSaving] = useState(false);
+  const [sheetError, setSheetError] = useState("");
+  const [showAllTypes, setShowAllTypes] = useState(false);
+  const [newTypeOpen, setNewTypeOpen] = useState(false);
+  const [newTypeName, setNewTypeName] = useState("");
+  const [newPayOpen, setNewPayOpen] = useState(false);
+  const [newPayName, setNewPayName] = useState("");
+  const [sheetShowAllTypes, setSheetShowAllTypes] = useState(false);
+  const [sheetNewTypeOpen, setSheetNewTypeOpen] = useState(false);
+  const [sheetNewTypeName, setSheetNewTypeName] = useState("");
+  const [sheetNewPayOpen, setSheetNewPayOpen] = useState(false);
+  const [sheetNewPayName, setSheetNewPayName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [sheetDetailsOpen, setSheetDetailsOpen] = useState(true);
+  const [linesOpen, setLinesOpen] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
-  const cueTimer = useRef<number | null>(null);
+  const newTypeRef = useRef<HTMLInputElement>(null);
+  const newPayRef = useRef<HTMLInputElement>(null);
+  const sheetAmountRef = useRef<HTMLInputElement>(null);
+  const sheetNewTypeRef = useRef<HTMLInputElement>(null);
+  const sheetNewPayRef = useRef<HTMLInputElement>(null);
   useTitle("Expenses · My Pocket");
 
-  // Only prune when the loaded lists change — not when we select a just-created id
-  // before reload finishes, which would clear the new category/payment.
-  useEffect(() => {
-    if (!data) return;
-    if (categoryId && !data.categories.some((category) => category.id === categoryId)) {
-      setCategoryId("");
-    }
-    if (paymentMethodId && !data.paymentMethods.some((method) => method.id === paymentMethodId)) {
-      setPaymentMethodId("");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally data-only
-  }, [data]);
-
-  const entries = data?.entries ?? [];
-  const revenues = revenueData?.entries ?? [];
-  const reviewCount = entries.filter((entry) => entry.needsReview).length;
-  const total = entries.reduce((sum, entry) => sum + entry.amountCents, 0);
   const today = todayISO();
+  const isToday = spentOn === today;
+  const entries = data?.entries ?? [];
   const closedMonths = data?.closedMonths ?? [];
-  const calendarSpend = useMemo(() => {
+  const categories = useMemo(() => {
+    const list = data?.categories ?? [];
+    return [...list].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+  }, [data]);
+  const paymentMethods = data?.paymentMethods ?? [];
+  const frequentTypes = useMemo(() => {
+    const used = [...(data?.categories ?? [])]
+      .filter((category) => category.entryCount > 0)
+      .sort((a, b) => b.entryCount - a.entryCount || a.name.localeCompare(b.name));
+    const pool = used.length > 0 ? used : categories;
+    return pool.slice(0, TYPE_CHIP_LIMIT);
+  }, [data?.categories, categories]);
+  const typeChips = useMemo(
+    () => typeChoices(categories, frequentTypes, showAllTypes, categoryId),
+    [categories, frequentTypes, showAllTypes, categoryId],
+  );
+  const sheetTypeChips = useMemo(
+    () => typeChoices(categories, frequentTypes, sheetShowAllTypes, sheetCategoryId),
+    [categories, frequentTypes, sheetShowAllTypes, sheetCategoryId],
+  );
+  const hiddenTypeCount = Math.max(0, categories.length - frequentTypes.length);
+  const dayLines = useMemo(
+    () =>
+      entries
+        .filter((entry) => entry.spentOn === spentOn)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [entries, spentOn],
+  );
+  const dayTotal = dayLines.reduce((sum, entry) => sum + entry.amountCents, 0);
+  const allTotal = entries.reduce((sum, entry) => sum + entry.amountCents, 0);
+  const reviewCount = entries.filter((entry) => entry.needsReview).length;
+  const dayFlagged = dayLines.filter((entry) => entry.needsReview);
+  const flaggedDays = useMemo(() => new Set(entries.filter((entry) => entry.needsReview).map((entry) => entry.spentOn)), [entries]);
+  const spendByDay = useMemo(() => {
     const map = new Map<string, { count: number; totalCents: number }>();
     for (const entry of entries) {
-      if (entry.spentOn.slice(0, 7) !== calendarMonth) continue;
       const current = map.get(entry.spentOn) ?? { count: 0, totalCents: 0 };
       current.count += 1;
       current.totalCents += entry.amountCents;
       map.set(entry.spentOn, current);
     }
     return map;
-  }, [entries, calendarMonth]);
-  const calendarRevenue = useMemo(() => {
+  }, [entries]);
+  const revenueByDay = useMemo(() => {
     const map = new Map<string, { count: number; totalCents: number }>();
-    for (const entry of revenues) {
-      if (entry.receivedOn.slice(0, 7) !== calendarMonth) continue;
+    for (const entry of revenueData?.entries ?? []) {
       const current = map.get(entry.receivedOn) ?? { count: 0, totalCents: 0 };
       current.count += 1;
       current.totalCents += entry.amountCents;
       map.set(entry.receivedOn, current);
     }
     return map;
-  }, [revenues, calendarMonth]);
-  const calendarMonthOut = [...calendarSpend.values()].reduce((sum, day) => sum + day.totalCents, 0);
-  const calendarMonthIn = [...calendarRevenue.values()].reduce((sum, day) => sum + day.totalCents, 0);
-  const selectedDayEntries = useMemo(
-    () => (selectedDay ? entries.filter((entry) => entry.spentOn === selectedDay) : []),
-    [entries, selectedDay],
-  );
-  const selectedDayOut = selectedDayEntries.reduce((sum, entry) => sum + entry.amountCents, 0);
-  useStickyBannerOffset(Boolean(selectedDay));
+  }, [revenueData?.entries]);
+  const detail = detailId ? entries.find((entry) => entry.id === detailId) ?? null : null;
+  const sheetOpen = sheetMode === "add" || Boolean(detail);
+  const editingEntry = sheetMode === "edit" ? detail : null;
+
+  useEffect(() => {
+    setCalendarMonth(spentOn.slice(0, 7));
+  }, [spentOn]);
+
+  useEffect(() => {
+    if (!data) return;
+    window.dispatchEvent(new CustomEvent("evleaf:review-count", { detail: reviewCount }));
+  }, [data, reviewCount]);
 
   useEffect(() => {
     if (!focusId || !data) return;
@@ -132,508 +495,825 @@ export function Expenses() {
       setReturnTo(null);
     }
     if (!target) return;
-    setCalendarMonth(target.spentOn.slice(0, 7));
-    setSelectedDay(target.spentOn);
-    setCalendarCollapsed(true);
-    setShowWorkDone(false);
-    setFlashId(focusId);
+    setSpentOn(target.spentOn);
+    setLinesOpen(true);
+    setSheetMode(null);
+    setEditDirect(false);
+    setDetailPanel(null);
+    setDetailError("");
+    setDetailId(target.id);
+    setFlashId(target.id);
     window.setTimeout(() => {
-      document.getElementById(`entry-${focusId}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      document.getElementById(`entry-${target.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
     }, 80);
-    window.setTimeout(() => setFlashId((current) => (current === focusId ? null : current)), 3200);
+    window.setTimeout(() => setFlashId((current) => (current === target.id ? null : current)), 3200);
   }, [focusId, data, searchParams, setSearchParams]);
 
-  function flashSaved() {
-    setSavedCue(true);
-    if (cueTimer.current) window.clearTimeout(cueTimer.current);
-    cueTimer.current = window.setTimeout(() => setSavedCue(false), 1600);
+  function closeSheets() {
+    setDetailId(null);
+    setSheetMode(null);
+    setEditDirect(false);
+    setSheetError("");
+    setDetailError("");
+    setDetailPanel(null);
+    setSheetNewTypeOpen(false);
+    setSheetNewTypeName("");
+    setSheetNewPayOpen(false);
+    setSheetNewPayName("");
   }
 
-  useEffect(() => () => {
-    if (cueTimer.current) window.clearTimeout(cueTimer.current);
-  }, []);
-  const editingEntry = entries.find((entry) => entry.id === editing);
-  function resetForm() {
-    setEditing(null);
-    setAdding(false);
+  function openLine(entry: Expense) {
+    setDetailId(entry.id);
+    setDetailPanel(null);
+    setDetailError("");
+    if (!isToday && !entry.locked) {
+      setEditDirect(true);
+      beginEdit(entry);
+      return;
+    }
+    setEditDirect(false);
+    setSheetMode(null);
+  }
+
+  function openFirstFlagged() {
+    const first = dayFlagged[0];
+    if (!first) return;
+    if (isToday) setLinesOpen(true);
+    setSheetMode(null);
+    setEditDirect(false);
+    setDetailError("");
+    setDetailId(first.id);
+    setDetailPanel("review");
+    window.setTimeout(() => {
+      document.getElementById(`entry-${first.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 80);
+  }
+
+  function selectDay(day: string) {
+    setSpentOn(day);
+    setSaved("");
+    setCalendarOpen(false);
+    closeSheets();
+    setDayGlow(true);
+    window.setTimeout(() => setDayGlow(false), 700);
+  }
+
+  function openCalendar() {
+    setCalendarMonth(spentOn.slice(0, 7));
+    setCalendarOpen(true);
+  }
+
+  useEffect(() => {
+    if (!data) return;
+    if (categoryId && !data.categories.some((category) => category.id === categoryId)) {
+      setCategoryId("");
+    }
+    if (paymentMethodId && !data.paymentMethods.some((method) => method.id === paymentMethodId)) {
+      setPaymentMethodId("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally data-only
+  }, [data]);
+
+  useEffect(() => {
+    if (newTypeOpen) newTypeRef.current?.focus({ preventScroll: true });
+  }, [newTypeOpen]);
+
+  useEffect(() => {
+    if (sheetNewTypeOpen) sheetNewTypeRef.current?.focus({ preventScroll: true });
+  }, [sheetNewTypeOpen]);
+
+  useEffect(() => {
+    if (newPayOpen) newPayRef.current?.focus({ preventScroll: true });
+  }, [newPayOpen]);
+
+  useEffect(() => {
+    if (sheetNewPayOpen) sheetNewPayRef.current?.focus({ preventScroll: true });
+  }, [sheetNewPayOpen]);
+
+  function resetDraft(keepDate = true) {
     setAmount("");
     setNote("");
-    setPaymentMethodId("");
-    setSpentOn(todayISO());
-    setReceiptFile(null);
+    setFile(null);
     setFileKey((key) => key + 1);
+    setNewTypeOpen(false);
+    setNewTypeName("");
+    setNewPayOpen(false);
+    setNewPayName("");
+    setDetailsOpen(true);
+    if (!keepDate) setSpentOn(todayISO());
   }
 
   function clearForm() {
-    setAmount("");
+    resetDraft(true);
     setCategoryId("");
     setPaymentMethodId("");
-    setNote("");
-    setReceiptFile(null);
-    setFileKey((key) => key + 1);
     setFormError("");
+    setSaved("");
   }
 
-  function beginAdd(day = selectedDay ?? todayISO()) {
-    resetForm();
-    setSpentOn(day);
-    setAdding(true);
-    setCalendarMonth(day.slice(0, 7));
-    setSelectedDay(day);
-    setCalendarCollapsed(true);
+  function resetSheetDraft() {
+    setSheetSpentOn(spentOn);
+    setSheetAmount("");
+    setSheetCategoryId("");
+    setSheetPaymentMethodId("");
+    setSheetNote("");
+    setSheetFile(null);
+    setSheetFileKey((key) => key + 1);
+    setSheetShowAllTypes(false);
+    setSheetNewTypeOpen(false);
+    setSheetNewTypeName("");
+    setSheetNewPayOpen(false);
+    setSheetNewPayName("");
+    setSheetDetailsOpen(true);
+    setSheetError("");
   }
 
-  function openDay(day: string) {
-    setSelectedDay(day);
-    setCalendarMonth(day.slice(0, 7));
-    setCalendarCollapsed(true);
-    setShowWorkDone(false);
-    setEditing(null);
-    setReviewOpen(null);
-    setAdding(false);
-    setFormError("");
-  }
-
-  function workDone() {
-    if (returnTo) {
-      const path = returnTo;
-      setReturnTo(null);
-      navigate(path);
-      return;
-    }
-    setSelectedDay(null);
-    setCalendarCollapsed(false);
-    setCalGrew(true);
-    setShowWorkDone(false);
-    setAdding(false);
-    setEditing(null);
-    setReviewOpen(null);
-    setFormError("");
-  }
-
-  function beginEdit(entry: Expense) {
-    if (entry.locked) {
-      setFormError("That expense is locked and cannot be changed.");
-      return;
-    }
-    setAdding(false);
-    setEditing(entry.id);
-    setShowWorkDone(false);
-    setAmount(paiseToInput(entry.amountCents));
-    setSpentOn(entry.spentOn);
-    setNote(entry.note);
-    setPaymentMethodId(entry.paymentMethodId ?? "");
-    setCategoryId(entry.categoryId);
-    setReceiptFile(null);
-    setFileKey((key) => key + 1);
-    setFormError("");
+  function openAdd() {
+    resetSheetDraft();
+    setDetailId(null);
+    setSheetMode("add");
+    window.setTimeout(() => sheetAmountRef.current?.focus({ preventScroll: true }), 80);
   }
 
   async function lockExpense(entry: Expense) {
     if (entry.locked) return;
-    if (!window.confirm(`Lock this expense? It cannot be changed after that.`)) return;
+    if (!window.confirm("Lock this expense? It cannot be changed after that.")) return;
     setFormError("");
     try {
-      if (editing === entry.id) resetForm();
       await api(`/api/expenses/${entry.id}/lock`, { method: "POST", body: "{}" });
-      setShowWorkDone(true);
       setLockPopId(entry.id);
-      await reload();
+      closeSheets();
+      await reload({ silent: true });
       window.setTimeout(() => setLockPopId((id) => (id === entry.id ? null : id)), 720);
     } catch (err) {
       setFormError(errorMessage(err, "Could not lock that expense."));
     }
   }
 
+  function beginEdit(entry: Expense) {
+    if (entry.locked) {
+      setSheetError("That expense is locked and cannot be changed.");
+      return;
+    }
+    setSheetSpentOn(entry.spentOn);
+    setSheetAmount(paiseToInput(entry.amountCents));
+    setSheetCategoryId(entry.categoryId);
+    setSheetPaymentMethodId(entry.paymentMethodId ?? "");
+    setSheetNote(entry.note);
+    setSheetFile(null);
+    setSheetFileKey((key) => key + 1);
+    setSheetShowAllTypes(false);
+    setSheetNewTypeOpen(false);
+    setSheetNewTypeName("");
+    setSheetNewPayOpen(false);
+    setSheetNewPayName("");
+    setSheetDetailsOpen(true);
+    setSheetError("");
+    setDetailPanel(null);
+    setSheetMode("edit");
+    window.setTimeout(() => sheetAmountRef.current?.focus({ preventScroll: true }), 80);
+  }
+
+  function findDuplicate(paise: number, category: string, day: string, ignoreId: string | null): Expense | undefined {
+    return entries.find(
+      (entry) =>
+        entry.id !== ignoreId &&
+        entry.spentOn === day &&
+        entry.categoryId === category &&
+        entry.amountCents === paise,
+    );
+  }
+
+  async function createOption(kind: "type" | "payment", target: "page" | "sheet") {
+    const sheet = target === "sheet";
+    const name = (kind === "type" ? (sheet ? sheetNewTypeName : newTypeName) : sheet ? sheetNewPayName : newPayName).trim();
+    const setError = sheet ? setSheetError : setFormError;
+    if (name.length < 2) {
+      setError(kind === "type" ? "Enter a type name (at least 2 characters)." : "Enter a payment method name (at least 2 characters).");
+      return;
+    }
+    setCreating(true);
+    setError("");
+    try {
+      const created = await api<{ id: string; name: string }>(kind === "type" ? "/api/expense-categories" : "/api/payment-methods", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      if (kind === "type" && sheet) {
+        setSheetCategoryId(created.id);
+        setSheetNewTypeOpen(false);
+        setSheetNewTypeName("");
+        setSheetShowAllTypes(true);
+      } else if (kind === "type") {
+        setCategoryId(created.id);
+        setNewTypeOpen(false);
+        setNewTypeName("");
+        setShowAllTypes(true);
+      } else if (sheet) {
+        setSheetPaymentMethodId(created.id);
+        setSheetNewPayOpen(false);
+        setSheetNewPayName("");
+      } else {
+        setPaymentMethodId(created.id);
+        setNewPayOpen(false);
+        setNewPayName("");
+      }
+      await reload({ silent: true });
+    } catch (err) {
+      setError(errorMessage(err, kind === "type" ? "Could not add that type." : "Could not add that payment method."));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function saveExpense(options: {
+    editingId: string | null;
+    amount: string;
+    categoryId: string;
+    paymentMethodId: string;
+    note: string;
+    file: File | null;
+    spentOn: string;
+  }): Promise<{ entry: Expense; receiptNote: string }> {
+    if (!options.spentOn) throw new Error("Choose a date.");
+    if (!options.categoryId) throw new Error("Choose a type.");
+    if (!options.paymentMethodId) throw new Error("Choose a payment method.");
+    if (options.file && options.file.size > 5 * 1024 * 1024) throw new Error("Receipts must be 5 MB or smaller.");
+    const paise = amountToPaise(options.amount);
+    if (paise == null) throw new Error("Enter an amount.");
+    const previous = options.editingId ? entries.find((entry) => entry.id === options.editingId) : undefined;
+    if (!confirmClosedMonth([options.spentOn, previous?.spentOn ?? ""], closedMonths)) throw new SaveCancelled();
+    const duplicate = findDuplicate(paise, options.categoryId, options.spentOn, options.editingId);
+    if (duplicate) {
+      const same = `${money(duplicate.amountCents)} · ${duplicate.categoryName}`;
+      const when = options.spentOn === today ? "today" : formatDateLong(options.spentOn);
+      if (!window.confirm(`Already saved ${when}: ${same}. ${options.editingId ? "Save anyway?" : "Add anyway?"}`)) {
+        throw new SaveCancelled();
+      }
+    }
+    const entry = await api<Expense>(options.editingId ? `/api/expenses/${options.editingId}` : "/api/expenses", {
+      method: options.editingId ? "PATCH" : "POST",
+      body: JSON.stringify({
+        amount: options.amount,
+        spentOn: options.spentOn,
+        note: options.note,
+        categoryId: options.categoryId,
+        paymentMethodId: options.paymentMethodId,
+      }),
+    });
+    let receiptNote = "";
+    if (options.file) {
+      try {
+        await upload(`/api/expenses/${entry.id}/receipt`, options.file);
+      } catch (err) {
+        receiptNote = ` The receipt did not upload: ${errorMessage(err)}`;
+      }
+    }
+    return { entry, receiptNote };
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!spentOn) {
-      setFormError("Choose a date.");
-      return;
-    }
-    if (!amount.trim()) {
-      setFormError("Enter an amount.");
-      return;
-    }
-    if (!paymentMethodId) {
-      setFormError("Choose a payment method.");
-      return;
-    }
-    if (!categoryId) {
-      setFormError("Choose a category.");
-      return;
-    }
-    if (receiptFile && receiptFile.size > 5 * 1024 * 1024) {
-      setFormError("Receipts must be 5 MB or smaller.");
-      return;
-    }
-    const editingId = editing;
-    if (editingId) {
-      const previous = entries.find((entry) => entry.id === editingId);
-      if (!confirmClosedMonth([spentOn, previous?.spentOn ?? ""], closedMonths)) return;
-    }
-    setFormError("");
     setSaving(true);
+    setFormError("");
+    setSaved("");
     try {
-      const saved = await api<Expense>(editingId ? `/api/expenses/${editingId}` : "/api/expenses", {
-        method: editingId ? "PATCH" : "POST",
-        body: JSON.stringify({ amount, spentOn, note, categoryId, paymentMethodId }),
+      const launch = amountRef.current?.getBoundingClientRect() ?? null;
+      const { entry, receiptNote } = await saveExpense({
+        editingId: null,
+        amount,
+        categoryId,
+        paymentMethodId,
+        note,
+        file,
+        spentOn,
       });
-      const launch = editingId ? null : amountRef.current?.getBoundingClientRect() ?? null;
-      if (receiptFile) {
-        try {
-          await upload(`/api/expenses/${saved.id}/receipt`, receiptFile);
-        } catch (err) {
-          setAdding(false);
-          setEditing(saved.id);
-          setFormError(`Saved, but the receipt did not upload. ${errorMessage(err)}`);
-          await reload();
-          return;
-        }
-      }
-      if (editingId) {
-        resetForm();
-      } else {
-        setAmount("");
-        setNote("");
-        setReceiptFile(null);
-        setFileKey((key) => key + 1);
-        setAdding(true);
-        setEditing(null);
-        setFormError("");
-        setSelectedDay(spentOn);
-        setCalendarMonth(spentOn.slice(0, 7));
-        setCalendarCollapsed(true);
-        flashSaved();
-      }
-      setShowWorkDone(true);
-      await reload();
-      if (!editingId) {
-        amountRef.current?.focus({ preventScroll: true });
-        if (launch) {
-          flyMoney(launch, saved.amountCents, [`[data-day-total="${saved.spentOn}"]`, `[data-month-total="${saved.spentOn.slice(0, 7)}"]`]);
-          flyLeaf(launch, saved.spentOn, "out");
-        }
-      }
+      setSaved(`Saved ${money(entry.amountCents)} · ${entry.categoryName} · ${entry.paymentMethodName || "—"}.${receiptNote}`);
+      resetDraft(true);
+      setLinesOpen(true);
+      await reload({ silent: true });
+      setFlashId(entry.id);
+      window.setTimeout(() => setFlashId((current) => (current === entry.id ? null : current)), 2400);
+      if (launch) flyMoney(launch, entry.amountCents, ["[data-site-total]"]);
+      amountRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      amountRef.current?.focus({ preventScroll: true });
     } catch (err) {
-      setFormError(errorMessage(err, "Could not save that expense."));
+      if (!(err instanceof SaveCancelled)) {
+        setFormError(errorMessage(err, "Could not save that expense."));
+      }
     } finally {
       setSaving(false);
     }
   }
 
-  async function addReviewNote(entry: Expense, note: string) {
-    if (!confirmClosedMonth([entry.spentOn], closedMonths)) throw new SaveCancelled();
-    await api(`/api/expenses/${entry.id}/review-notes`, { method: "POST", body: JSON.stringify({ note }) });
-    setShowWorkDone(true);
-    await reload();
+  async function onSheetSubmit(event: FormEvent) {
+    event.preventDefault();
+    setSheetSaving(true);
+    setSheetError("");
+    try {
+      const editingId = sheetMode === "edit" ? detailId : null;
+      const { entry, receiptNote } = await saveExpense({
+        editingId,
+        amount: sheetAmount,
+        categoryId: sheetCategoryId,
+        paymentMethodId: sheetPaymentMethodId,
+        note: sheetNote,
+        file: sheetFile,
+        spentOn: sheetSpentOn,
+      });
+      const verb = editingId ? "Updated" : "Saved";
+      const moved = entry.spentOn !== spentOn ? ` Saved on ${formatDateLong(entry.spentOn)}.` : "";
+      setSaved(`${verb} ${money(entry.amountCents)} · ${entry.categoryName} · ${entry.paymentMethodName || "—"}.${moved}${receiptNote}`);
+      closeSheets();
+      resetSheetDraft();
+      await reload({ silent: true });
+      setFlashId(entry.id);
+      window.setTimeout(() => setFlashId((current) => (current === entry.id ? null : current)), 2400);
+    } catch (err) {
+      if (!(err instanceof SaveCancelled)) {
+        setSheetError(errorMessage(err, sheetMode === "edit" ? "Could not save those changes." : "Could not save that expense."));
+      }
+    } finally {
+      setSheetSaving(false);
+    }
   }
 
-  async function clearReview(entry: Expense, note: string) {
-    if (!confirmClosedMonth([entry.spentOn], closedMonths)) throw new SaveCancelled();
-    await api(`/api/expenses/${entry.id}/review`, {
-      method: "PATCH",
-      body: JSON.stringify({ needsReview: false, note }),
-    });
-    setShowWorkDone(true);
-    await reload();
+  async function removeReceipt(entry: Expense) {
+    if (!confirmClosedMonth([entry.spentOn], closedMonths)) return;
+    if (!window.confirm("Remove this receipt?")) return;
+    setSheetError("");
+    try {
+      await api(`/api/expenses/${entry.id}/receipt`, { method: "DELETE" });
+      await reload({ silent: true });
+    } catch (err) {
+      setSheetError(errorMessage(err, "Could not remove that receipt."));
+    }
   }
 
-  async function attachReceipt(entry: Expense, file: File) {
+  async function attachReceipt(entry: Expense, picked: File) {
     if (entry.locked) {
-      setFormError("That expense is locked and cannot be changed.");
+      setDetailError("That expense is locked and cannot be changed.");
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setFormError("Receipts must be 5 MB or smaller.");
+    if (!receiptFileOf(picked)) {
+      setDetailError("Choose a JPG, PNG, WEBP, or PDF under 5 MB.");
       return;
     }
     if (!confirmClosedMonth([entry.spentOn], closedMonths)) return;
-    setFormError("");
+    setDetailError("");
     try {
-      await upload(`/api/expenses/${entry.id}/receipt`, file);
-      setShowWorkDone(true);
+      await upload(`/api/expenses/${entry.id}/receipt`, picked);
       setClipNodId(entry.id);
-      await reload();
+      await reload({ silent: true });
       window.setTimeout(() => setClipNodId((id) => (id === entry.id ? null : id)), 500);
     } catch (err) {
-      setFormError(errorMessage(err, "Could not attach that receipt."));
+      setDetailError(errorMessage(err, "Could not attach that receipt."));
     }
   }
 
-  async function removeReceipt() {
-    if (!editing) return;
-    const previous = entries.find((entry) => entry.id === editing);
-    if (!confirmClosedMonth([previous?.spentOn ?? ""], closedMonths)) return;
-    setFormError("");
-    try {
-      await api(`/api/expenses/${editing}/receipt`, { method: "DELETE" });
-      await reload();
-    } catch (err) {
-      setFormError(errorMessage(err, "Could not remove that receipt."));
-    }
+  async function addReviewNote(entry: Expense, text: string) {
+    if (!confirmClosedMonth([entry.spentOn], closedMonths)) throw new SaveCancelled();
+    await api(`/api/expenses/${entry.id}/review-notes`, { method: "POST", body: JSON.stringify({ note: text }) });
+    await reload({ silent: true });
   }
 
-  const editor = (
-    <form
-      className="expense-editor receipt-drop"
-      onSubmit={(event) => void onSubmit(event)}
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.currentTarget.classList.add("dragging");
-      }}
-      onDragLeave={(event) => event.currentTarget.classList.remove("dragging")}
-      onDrop={(event) => {
-        event.preventDefault();
-        event.currentTarget.classList.remove("dragging");
-        const file = receiptFileOf(event.dataTransfer.files?.[0]);
-        if (file) setReceiptFile(file);
-        else setFormError("Drop a JPG, PNG, WEBP, or PDF under 5 MB.");
-      }}
-    >
-      {savedCue ? (
-        <p className="saved-cue" aria-live="polite">
-          <Icon name="check" /> Saved · next line
-        </p>
-      ) : null}
-      <div className="expense-editor-main">
-        <label className="exp-field exp-date">
-          <span>
-            Date <i aria-hidden="true">*</i>
-          </span>
-          <IndianDateInput required label="Date" value={spentOn} onChange={setSpentOn} />
-        </label>
-        <div className="exp-amount-pay">
-          <label className="exp-field exp-amount">
-            <span>
-              Amount <i aria-hidden="true">*</i>
-            </span>
-            <RupeeInput ref={amountRef} required value={amount} onChange={setAmount} />
-          </label>
-          <LookupField
-            className="exp-pay"
-            label="Payment"
-            required
-            options={data?.paymentMethods ?? []}
-            value={paymentMethodId}
-            onChange={setPaymentMethodId}
-            createNoun="payment method"
-            namePlaceholder="e.g. Card"
-            iconOf={paymentIcon}
-            onCreate={async (name) => {
-              const created = await api<{ id: string; name: string }>("/api/payment-methods", {
-                method: "POST",
-                body: JSON.stringify({ name }),
-              });
-              void reload();
-              return created;
-            }}
-          />
-        </div>
-        <LookupField
-          className="exp-category"
-          label="Category"
-          required
-          options={data?.categories ?? []}
-          value={categoryId}
-          onChange={setCategoryId}
-          createNoun="category"
-          iconOf={categoryIcon}
-          onCreate={async (name) => {
-            const created = await api<{ id: string; name: string }>("/api/expense-categories", {
-              method: "POST",
-              body: JSON.stringify({ name }),
-            });
-            void reload();
-            return created;
-          }}
-        />
-        <label className="exp-field exp-note">
-          <span>Note</span>
-          <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
-        </label>
-        <div className="expense-editor-foot">
-          <div className="sheet-receipt-row">
-            <label key={clipTick} className={clipTick ? "icon-btn clip-nod" : "icon-btn"} title="Attach a receipt">
-              <Icon name="paperclip" />
-              <input
-                key={fileKey}
-                className="sr-only"
-                type="file"
-                accept="image/jpeg,image/png,image/webp,application/pdf"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null;
-                  setReceiptFile(file);
-                  if (file) setClipTick((n) => n + 1);
-                }}
-              />
-            </label>
-            {editingEntry?.receiptName ? <ReceiptLink kind="expenses" id={editingEntry.id} name={editingEntry.receiptName} /> : null}
-            {editingEntry?.receiptName ? (
-              <button className="text-btn" type="button" onClick={() => void removeReceipt()}>
-                Remove
-              </button>
-            ) : null}
-            {receiptFile ? <span className="file-name">{receiptFile.name}</span> : null}
-          </div>
-          <SheetActions
-            saving={saving}
-            onCancel={resetForm}
-            onClear={clearForm}
-            actionLabel={editing ? "Save changes" : "Add expense"}
-            actionIcon={editing ? "check" : "plus"}
-          />
-        </div>
-      </div>
-    </form>
-  );
+  async function clearReview(entry: Expense, text: string) {
+    if (!confirmClosedMonth([entry.spentOn], closedMonths)) throw new SaveCancelled();
+    await api(`/api/expenses/${entry.id}/review`, {
+      method: "PATCH",
+      body: JSON.stringify({ needsReview: false, note: text }),
+    });
+    await reload({ silent: true });
+  }
 
-  const sheetOpen = adding || Boolean(editing);
+  const sheetTitle = sheetMode === "add" ? "Add expense" : sheetMode === "edit" ? "Edit expense" : detail ? money(detail.amountCents) : "Expense";
+  const historyRows = detail
+    ? detail.log.length > 0
+      ? detail.log
+      : [{ action: "created" as const, actorName: "Unknown", detail: "No log was recorded.", at: "" }]
+    : [];
 
   return (
-    <div className="page">
-      <PageHeader
-        title="Expenses"
-        lede={
-          selectedDay
-            ? undefined
-            : loading
-              ? "Loading…"
-              : `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${money(total)}${reviewCount ? ` · ${reviewCount} to review` : ""}`
-        }
-        action={
-          selectedDay ? undefined : (
-            <Button tone="primary" className="btn-icon" onClick={() => beginAdd()} disabled={adding} aria-label="New expense" title="New expense">
-              <Icon name="plus" />
-            </Button>
-          )
-        }
-      />
-      {error ? <Banner tone="error">{error}</Banner> : null}
-      {formError && !(adding || editing) ? <Banner tone="error">{formError}</Banner> : null}
-        {loading ? <p className="empty">Loading expenses…</p> : null}
-        {!calendarCollapsed ? (
-          <div className={calGrew ? "cal-grow" : undefined}>
-          <ExpenseCalendar
-            mode="out"
-            month={calendarMonth}
-            today={today}
-            selectedDay={selectedDay}
-            spendByDay={calendarSpend}
-            revenueByDay={calendarRevenue}
-            monthOutCents={calendarMonthOut}
-            monthInCents={calendarMonthIn}
-            onMonthChange={(month) => {
-              setCalendarMonth(month);
-              setSelectedDay(null);
-              setShowWorkDone(false);
-              setAdding(false);
-              setEditing(null);
+    <div className="site-mode">
+      {error ? <p className="site-alert">{error}</p> : null}
+      <div className="site-daybar">
+        <button type="button" className="site-cal-nav" aria-label="Previous day" onClick={() => selectDay(shiftISODate(spentOn, -1))}>
+          <Icon name="prev" />
+        </button>
+        <button type="button" className="site-date-readout" aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={openCalendar}>
+          <span>{formatDateShort(spentOn)}</span>
+          <Icon name="calendar" />
+        </button>
+        <button type="button" className="site-cal-nav" aria-label="Next day" onClick={() => selectDay(shiftISODate(spentOn, 1))}>
+          <Icon name="next" />
+        </button>
+        {returnTo ? (
+          <button
+            type="button"
+            className="site-cal-today"
+            aria-label="Back to today’s transactions"
+            title="Back to Reports"
+            onClick={() => {
+              const path = returnTo;
+              setReturnTo(null);
+              navigate(path);
             }}
-            onSelectDay={openDay}
-            onEmptyAdd={() => beginAdd(calendarMonth === today.slice(0, 7) ? today : `${calendarMonth}-01`)}
-            emptyAddLabel="Add expense"
+          >
+            <Icon name="back" />
+            Back
+          </button>
+        ) : !isToday ? (
+          <button type="button" className="site-cal-today" onClick={() => selectDay(today)}>
+            Today
+          </button>
+        ) : null}
+      </div>
+      {isToday ? (
+        <form
+          id="site-expense-form"
+          className="site-form receipt-drop"
+          onSubmit={(event) => void onSubmit(event)}
+          {...receiptDrop((picked) => {
+            setFile(picked);
+            setDetailsOpen(true);
+          }, setFormError)}
+        >
+          <SiteExpenseFields
+            amount={amount}
+            onAmount={setAmount}
+            paymentMethodId={paymentMethodId}
+            onPayment={setPaymentMethodId}
+            categoryId={categoryId}
+            onCategory={setCategoryId}
+            note={note}
+            onNote={setNote}
+            file={file}
+            onFile={setFile}
+            fileKey={fileKey}
+            paymentMethods={paymentMethods}
+            typeChips={typeChips}
+            hiddenTypeCount={hiddenTypeCount}
+            showAllTypes={showAllTypes}
+            onShowAllTypes={setShowAllTypes}
+            newTypeOpen={newTypeOpen}
+            onNewTypeOpen={setNewTypeOpen}
+            newTypeName={newTypeName}
+            onNewTypeName={setNewTypeName}
+            newPayOpen={newPayOpen}
+            onNewPayOpen={setNewPayOpen}
+            newPayName={newPayName}
+            onNewPayName={setNewPayName}
+            creating={creating}
+            onCreateType={() => void createOption("type", "page")}
+            onCreatePay={() => void createOption("payment", "page")}
+            amountRef={amountRef}
+            newTypeRef={newTypeRef}
+            newPayRef={newPayRef}
+            detailsOpen={detailsOpen}
+            onDetailsOpen={setDetailsOpen}
           />
+          {formError ? <p className="site-alert">{formError}</p> : null}
+          {saved ? (
+            <p className="site-saved">
+              <Icon name="check" /> {saved}
+            </p>
+          ) : null}
+          <div className="site-form-actions">
+            <button className="site-clear" type="button" aria-label="Clear the form" title="Clear the form" disabled={saving} onClick={clearForm}>
+              <Icon name="refresh" />
+              Clear
+            </button>
+            <button className="site-save" type="submit" disabled={saving || !categoryId || !paymentMethodId}>
+              <Icon name="save" />
+              {saving ? "Saving…" : "Save"}
+            </button>
           </div>
+        </form>
+      ) : null}
+      {!isToday && formError ? <p className="site-alert">{formError}</p> : null}
+      {!isToday && saved ? (
+        <p className="site-saved">
+          <Icon name="check" /> {saved}
+        </p>
+      ) : null}
+      <section className={dayGlow ? "site-lines site-card day-glow" : "site-lines site-card"}>
+        {dayFlagged.length > 0 ? (
+          <button type="button" className="site-review-chip" onClick={openFirstFlagged}>
+            <Icon name="flag" />
+            {dayFlagged.length === 1 ? "1 needs review" : `${dayFlagged.length} need review`}
+          </button>
         ) : null}
-        {selectedDay ? (
-          <section className="day-panel" aria-label={`Day report for ${formatDateLong(selectedDay)}`}>
-            <header className="day-panel-head">
-              <div className="day-panel-head-main">
-                <button
-                  className="icon-btn day-back"
-                  type="button"
-                  aria-label={returnTo ? "Back to today’s transactions" : "Back to calendar"}
-                  title="Back"
-                  onClick={workDone}
-                >
-                  <Icon name="back" />
-                </button>
-                <strong>{formatDateLong(selectedDay)}</strong>
-              </div>
-              <div className="form-actions">
-                <Button tone="primary" className="btn-icon" onClick={() => beginAdd(selectedDay)} disabled={adding && spentOn === selectedDay} aria-label="Add expense" title="Add expense">
-                  <Icon name="plus" />
-                </Button>
-                {showWorkDone ? (
-                  <Button tone="primary" size="small" onClick={workDone}>
-                    <Icon name="check" /> Work Done
-                  </Button>
-                ) : null}
-              </div>
-            </header>
-            <div className="day-report-sections">
-              <section className="day-report-block">
-                <ul className="day-panel-list">
-                  {selectedDayEntries.length === 0 ? (
-                    <li className="day-empty">
-                      <EmptyLeaf>No expenses this day.</EmptyLeaf>
-                    </li>
-                  ) : null}
-                  {selectedDayEntries.map((entry) => (
-                      <li
-                        key={entry.id}
-                        id={`entry-${entry.id}`}
-                        className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : "", editing === entry.id ? "editing" : ""].filter(Boolean).join(" ") || undefined}
+        {isToday ? (
+          <button type="button" className="site-total-toggle" aria-expanded={linesOpen} onClick={() => setLinesOpen((open) => !open)}>
+            <span>
+              Today's lines
+              {dayLines.length > 0 ? ` · ${dayLines.length}` : ""}
+            </span>
+            <b data-site-total>
+              <CountMoney cents={dayTotal} />
+            </b>
+          </button>
+        ) : (
+          <div className="site-lines-head">
+            <h2>
+              {`${formatDateLong(spentOn)} lines`}
+              {dayLines.length > 0 ? ` · ${dayLines.length}` : ""}
+            </h2>
+            <button className="icon-btn" type="button" aria-label="Add expense" title="Add expense" onClick={openAdd}>
+              <Icon name="plus" />
+            </button>
+          </div>
+        )}
+        {!isToday || linesOpen ? (
+        <ul>
+          {!isToday ? (
+            <li className="site-total-row">
+              <span>Total</span>
+              <b data-site-total>
+                <CountMoney cents={dayTotal} />
+              </b>
+            </li>
+          ) : null}
+          {dayLines.length === 0 ? (
+            <li className="site-empty-line">
+              <EmptyLeaf>{isToday ? "Nothing yet today." : "Nothing on this date."}</EmptyLeaf>
+            </li>
+          ) : null}
+          {dayLines.map((entry) => {
+            const payIcon = paymentIcon(entry.paymentMethodName);
+            return (
+              <li
+                key={entry.id}
+                id={`entry-${entry.id}`}
+                className={[flashId === entry.id ? "flash slide-in" : "", entry.needsReview ? "flagged" : ""].filter(Boolean).join(" ") || undefined}
+              >
+                <div className="site-line">
+                  <span>
+                    <span className="site-line-head">
+                      {entry.receiptName && entry.receiptType?.startsWith("image/") ? (
+                        <img className="site-line-thumb" src={`/api/expenses/${entry.id}/receipt`} alt="" />
+                      ) : null}
+                      <button
+                        type="button"
+                        className="site-line-open"
+                        onClick={() => openLine(entry)}
+                        aria-label={`${entry.categoryName} ${money(entry.amountCents)}`}
                       >
-                        <div className="day-item">
-                          <NoteName
-                            name={entry.categoryName}
-                            note={[entry.note, entry.paymentMethodName].filter(Boolean).join("\n")}
-                            family={categoryFamily(entry.categoryName)}
-                            icon={categoryIcon(entry.categoryName)}
-                          />
-                          <strong className="amount-out">{money(entry.amountCents)}</strong>
-                          <span className="day-tools">
-                            <LockControl locked={entry.locked} pop={lockPopId === entry.id} onLock={entry.locked ? undefined : () => void lockExpense(entry)} />
-                            {entry.locked ? null : (
-                              <button className="icon-btn" type="button" aria-label="Edit" title="Edit" onClick={() => beginEdit(entry)}>
-                                <Icon name="pencil" />
-                              </button>
-                            )}
-                            <EntryMenu
-                              needsReview={entry.needsReview}
-                              log={entry.log}
-                              locked={entry.locked}
-                              receiptName={entry.receiptName}
-                              receiptKind="expenses"
-                              receiptId={entry.id}
-                              clipNod={clipNodId === entry.id}
-                              onAttachReceipt={(file) => void attachReceipt(entry, file)}
-                              onReview={() => setReviewOpen((id) => (id === entry.id ? null : entry.id))}
-                            />
-                          </span>
-                        </div>
-                        {reviewOpen === entry.id ? (
-                          <ReviewThread
-                            needsReview={entry.needsReview}
-                            log={entry.log}
-                            onSubmit={(note) => addReviewNote(entry, note)}
-                            onClear={(note) => clearReview(entry, note)}
-                            onClose={() => setReviewOpen(null)}
-                          />
-                        ) : null}
-                      </li>
-                  ))}
-                  {selectedDayEntries.length > 0 ? (
-                    <li className="day-total-row">
-                      <span>Total</span>
-                      <strong className="amount-out" data-day-total={selectedDay}>{money(selectedDayOut)}</strong>
-                    </li>
-                  ) : null}
-                </ul>
-              </section>
-            </div>
-          </section>
+                        <Icon name={categoryIcon(entry.categoryName)} />
+                        <span className="site-line-name">{entry.categoryName}</span>
+                      </button>
+                      {payIcon ? (
+                        <span className="site-tiny-icon" title={entry.paymentMethodName} aria-label={entry.paymentMethodName}>
+                          <Icon name={payIcon} />
+                        </span>
+                      ) : null}
+                      {entry.receiptName ? (
+                        <span className={clipNodId === entry.id ? "site-tiny-icon clip-nod" : "site-tiny-icon"} title={entry.receiptName} aria-label="Receipt">
+                          <Icon name="paperclip" />
+                        </span>
+                      ) : null}
+                      {entry.locked ? (
+                        <span className={lockPopId === entry.id ? "site-tiny-icon lock-locked lock-pop" : "site-tiny-icon lock-locked"} title="Locked" aria-label="Locked">
+                          <Icon name="lock" />
+                        </span>
+                      ) : (
+                        <button
+                          className="site-tiny-icon lock-open"
+                          type="button"
+                          aria-label="Lock"
+                          title="Lock"
+                          onClick={() => void lockExpense(entry)}
+                        >
+                          <Icon name="unlock" />
+                        </button>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="site-line-open"
+                      onClick={() => openLine(entry)}
+                    >
+                      <small className="site-line-meta">
+                        {entry.note
+                          ? !payIcon && entry.paymentMethodName
+                            ? `${entry.paymentMethodName} · ${entry.note}`
+                            : entry.note
+                          : !payIcon && entry.paymentMethodName
+                            ? entry.paymentMethodName
+                            : "No note"}
+                      </small>
+                    </button>
+                  </span>
+                  <span className="site-line-end">
+                    {entry.needsReview ? (
+                      <span className="site-flag-badge" title="Needs review" aria-label="Needs review">
+                        <Icon name="flag" />
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="site-line-amt"
+                      onClick={() => openLine(entry)}
+                    >
+                      {money(entry.amountCents)}
+                    </button>
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
         ) : null}
-
+      </section>
       <BottomSheet
         open={sheetOpen}
-        title={editing ? "Edit expense" : "New expense"}
-        onClose={resetForm}
+        title={sheetTitle}
+        dialog
+        onClose={closeSheets}
+        autoFocus={sheetMode == null}
       >
-        {formError ? <Banner tone="error">{formError}</Banner> : null}
-        {editor}
+        {sheetMode === "add" || sheetMode === "edit" ? (
+          <form
+            className="site-form site-sheet-form receipt-drop"
+            onSubmit={(event) => void onSheetSubmit(event)}
+            {...receiptDrop((picked) => {
+              setSheetFile(picked);
+              setSheetDetailsOpen(true);
+            }, setSheetError)}
+          >
+            <SiteExpenseFields
+              date={sheetSpentOn}
+              onDate={setSheetSpentOn}
+              amount={sheetAmount}
+              onAmount={setSheetAmount}
+              paymentMethodId={sheetPaymentMethodId}
+              onPayment={setSheetPaymentMethodId}
+              categoryId={sheetCategoryId}
+              onCategory={setSheetCategoryId}
+              note={sheetNote}
+              onNote={setSheetNote}
+              file={sheetFile}
+              onFile={setSheetFile}
+              fileKey={sheetFileKey}
+              existingReceipt={editingEntry?.receiptName ? { id: editingEntry.id, name: editingEntry.receiptName } : null}
+              onRemoveReceipt={editingEntry ? () => void removeReceipt(editingEntry) : undefined}
+              paymentMethods={paymentMethods}
+              typeChips={sheetTypeChips}
+              hiddenTypeCount={hiddenTypeCount}
+              showAllTypes={sheetShowAllTypes}
+              onShowAllTypes={setSheetShowAllTypes}
+              newTypeOpen={sheetNewTypeOpen}
+              onNewTypeOpen={setSheetNewTypeOpen}
+              newTypeName={sheetNewTypeName}
+              onNewTypeName={setSheetNewTypeName}
+              newPayOpen={sheetNewPayOpen}
+              onNewPayOpen={setSheetNewPayOpen}
+              newPayName={sheetNewPayName}
+              onNewPayName={setSheetNewPayName}
+              creating={creating}
+              onCreateType={() => void createOption("type", "sheet")}
+              onCreatePay={() => void createOption("payment", "sheet")}
+              amountRef={sheetAmountRef}
+              newTypeRef={sheetNewTypeRef}
+              newPayRef={sheetNewPayRef}
+              detailsOpen={sheetDetailsOpen}
+              onDetailsOpen={setSheetDetailsOpen}
+            />
+            {sheetError ? <p className="site-alert">{sheetError}</p> : null}
+            <SheetActions
+              saving={sheetSaving}
+              onCancel={() => {
+                if (sheetMode === "edit" && !editDirect) {
+                  setSheetMode(null);
+                  setSheetError("");
+                  return;
+                }
+                closeSheets();
+              }}
+              actionLabel={sheetMode === "edit" ? "Save changes" : "Add expense"}
+              actionIcon={sheetMode === "edit" ? "check" : "plus"}
+            />
+          </form>
+        ) : detail ? (
+          <div className="detail-sheet">
+            {detail.receiptName ? (
+              <a className="detail-receipt" href={`/api/expenses/${detail.id}/receipt`} target="_blank" rel="noreferrer">
+                {detail.receiptType?.startsWith("image/") ? (
+                  <img src={`/api/expenses/${detail.id}/receipt`} alt={`Receipt ${detail.receiptName}`} />
+                ) : (
+                  <span>{detail.receiptName}</span>
+                )}
+              </a>
+            ) : null}
+            <DetailList
+              rows={[
+                { label: "Type", value: <CategoryLabel name={detail.categoryName} /> },
+                { label: "Payment", value: detail.paymentMethodName || "—" },
+                { label: "Date", value: formatDateLong(detail.spentOn) },
+                { label: "Note", value: detail.note || "—" },
+                { label: "Entered by", value: detail.enteredByName },
+                { label: "Lock", value: detail.locked ? "Locked" : "Open" },
+                ...(detail.needsReview ? [{ label: "Review", value: "Needs review" }] : []),
+              ]}
+            />
+            {detailError ? <p className="site-alert">{detailError}</p> : null}
+            <div className="detail-actions">
+              <button
+                className={detailPanel === "history" ? "icon-btn active" : "icon-btn"}
+                type="button"
+                aria-label="History"
+                title="History"
+                aria-pressed={detailPanel === "history"}
+                onClick={() => setDetailPanel((panel) => (panel === "history" ? null : "history"))}
+              >
+                <Icon name="history" />
+              </button>
+              <button
+                className={detail.needsReview ? "icon-btn flagged" : "icon-btn"}
+                type="button"
+                aria-label={detail.needsReview ? "Review notes" : "Flag for review"}
+                title={detail.needsReview ? "Review notes" : "Flag for review"}
+                aria-pressed={detailPanel === "review"}
+                onClick={() => setDetailPanel((panel) => (panel === "review" ? null : "review"))}
+              >
+                <Icon name="flag" />
+              </button>
+              {!detail.locked && !detail.receiptName ? (
+                <label className="icon-btn" title="Attach receipt">
+                  <Icon name="paperclip" />
+                  <input
+                    className="sr-only"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    aria-label="Attach receipt"
+                    onChange={(event) => {
+                      const picked = event.target.files?.[0];
+                      event.target.value = "";
+                      if (picked) void attachReceipt(detail, picked);
+                    }}
+                  />
+                </label>
+              ) : null}
+              {detail.locked ? (
+                <span className="icon-btn lock-locked" title="Locked" aria-label="Locked">
+                  <Icon name="lock" />
+                </span>
+              ) : (
+                <>
+                  <button className="icon-btn lock-open" type="button" aria-label="Lock" title="Lock" onClick={() => void lockExpense(detail)}>
+                    <Icon name="unlock" />
+                  </button>
+                  <button className="icon-btn" type="button" aria-label={`Edit ${detail.categoryName}`} title="Edit" onClick={() => { setEditDirect(false); beginEdit(detail); }}>
+                    <Icon name="pencil" />
+                  </button>
+                </>
+              )}
+            </div>
+            {detailPanel === "review" ? (
+              <ReviewThread
+                needsReview={detail.needsReview}
+                log={detail.log}
+                onSubmit={(text) => addReviewNote(detail, text)}
+                onClear={(text) => clearReview(detail, text)}
+                onClose={() => setDetailPanel(null)}
+              />
+            ) : null}
+            {detailPanel === "history" ? (
+              <div className="site-history">
+                <b className="entry-menu-heading">Transaction log</b>
+                <ol className="entry-menu-log">
+                  {historyRows.map((row, index) => (
+                    <li key={`${row.at}-${index}`}>
+                      <span>
+                        {row.detail.startsWith("Note:") ? "Note" : row.action === "created" ? "Created" : "Modified"} by {row.actorName}
+                      </span>
+                      {row.at ? <time>{formatDateTime(row.at)}</time> : null}
+                      {row.detail ? <p>{row.detail.startsWith("Note:") ? row.detail.slice(5).trim() : row.detail}</p> : null}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </BottomSheet>
+      <BottomSheet open={calendarOpen} title="Choose a date" onClose={() => setCalendarOpen(false)} dialog autoFocus={false}>
+        <SiteCalendar
+          month={calendarMonth}
+          today={today}
+          selectedDay={spentOn}
+          spendByDay={spendByDay}
+          revenueByDay={revenueByDay}
+          flaggedDays={flaggedDays}
+          onMonthChange={setCalendarMonth}
+          onSelectDay={selectDay}
+        />
+        {data ? (
+          <p className="site-cal-summary">
+            All expenses: {entries.length} {entries.length === 1 ? "entry" : "entries"} · {money(allTotal)}
+            {reviewCount ? ` · ${reviewCount} to review` : ""}
+          </p>
+        ) : null}
       </BottomSheet>
     </div>
   );
