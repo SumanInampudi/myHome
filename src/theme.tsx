@@ -11,6 +11,12 @@ export const PALETTES = [
   { id: "brass", name: "Brass", note: "Espresso and gold", swatch: ["#120e08", "#f0c14a", "#e08a4f"] },
   { id: "signal", name: "Signal", note: "Black with electric lime", swatch: ["#0a0a0a", "#d4ff3f", "#ff5d73"] },
   { id: "reef", name: "Reef", note: "Deep sea, aqua and coral", swatch: ["#041614", "#1ef0c0", "#ff6f61"] },
+  { id: "maroon", name: "Maroon", note: "Black with deep maroon", swatch: ["#0c0a0b", "#c8455e", "#e8a060"] },
+  { id: "sapphire", name: "Sapphire", note: "Navy, royal blue and gold", swatch: ["#070b18", "#5b8cff", "#f0c060"] },
+  { id: "graphite", name: "Graphite", note: "Charcoal and silver", swatch: ["#141516", "#e4e7ea", "#e07a72"] },
+  { id: "peacock", name: "Peacock", note: "Peacock teal and saffron", swatch: ["#05121a", "#26b3c2", "#ff9933"] },
+  { id: "rose", name: "Rosé", note: "Dusty rose and champagne", swatch: ["#161012", "#e8a0b0", "#e8cfa0"] },
+  { id: "emerald", name: "Emerald", note: "Jewel green and gold", swatch: ["#06100c", "#2fd08f", "#e8c060"] },
 ] as const;
 
 export type PaletteId = (typeof PALETTES)[number]["id"];
@@ -34,6 +40,12 @@ const THEME_COLORS: Record<PaletteId, string> = {
   brass: "#120e08",
   signal: "#0a0a0a",
   reef: "#041614",
+  maroon: "#0c0a0b",
+  sapphire: "#070b18",
+  graphite: "#141516",
+  peacock: "#05121a",
+  rose: "#161012",
+  emerald: "#06100c",
 };
 
 export function readPalette(): PaletteId {
