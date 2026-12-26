@@ -6760,16 +6760,87 @@ b.owed {
   font-size: 12px;
 }
 
-.worth-bars {
+.worth-chart {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  min-height: 132px;
+  padding: 8px 4px 2px;
 }
 
-.worth-bar-row {
+.worth-chart-col {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.worth-chart-plot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 84px;
+}
+
+.worth-chart-plot i {
+  display: block;
+  width: 18px;
+  max-width: 70%;
+  border-radius: 8px 8px 3px 3px;
+}
+
+.worth-chart-plot i.in { background: var(--lime); }
+.worth-chart-plot i.cash { background: var(--saffron); }
+.worth-chart-plot i.owed { background: var(--navy); }
+.worth-chart-plot i.out { background: #f09890; }
+.worth-chart-plot i.spend { background: #c9847a; }
+
+.worth-chart-col b {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worth-chart-col span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.worth-block {
+  display: grid;
+  gap: 6px;
+}
+
+.worth-bar {
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+
+.worth-bar i {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+}
+
+.worth-bar i.in { background: var(--lime); }
+.worth-bar i.cash { background: var(--saffron); }
+.worth-bar i.owed { background: var(--navy); }
+.worth-bar i.out { background: #f09890; }
+
+.worth-row {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   padding: 8px 10px;
   background: rgba(15, 20, 28, 0.55);
   border: 1px solid var(--line);
@@ -6778,45 +6849,22 @@ b.owed {
   color: inherit;
 }
 
-.worth-bar-label {
+.worth-row span {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-width: 0;
+  gap: 9px;
   color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 15px;
 }
 
-.worth-bar-track {
-  display: block;
-  height: 12px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--track);
-}
-
-.worth-bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-}
-
-.worth-bar-track i.in { background: var(--lime); }
-.worth-bar-track i.cash { background: var(--saffron); }
-.worth-bar-track i.owed { background: var(--navy); }
-.worth-bar-track i.out { background: #f09890; }
-.worth-bar-track i.spend { background: #c9847a; }
-
-.worth-bar-row strong {
-  font-size: 14px;
+.worth-row strong {
+  font-size: 17px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
-.worth-bar-row strong.owed { color: var(--navy); }
+.worth-row strong.owed { color: var(--navy); }
 
-.fin-dot.spend { background: #c9847a; }
+.expense-row { margin-top: 0; }
 
 .theme-picker {
   margin: 18px 0;
