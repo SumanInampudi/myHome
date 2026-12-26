@@ -24,9 +24,9 @@ type OverviewData = {
   payables: PayablesSummary;
 };
 
-function share(value: number, total: number): number {
-  if (total <= 0 || value <= 0) return 0;
-  return (value / total) * 100;
+function barWidth(value: number, max: number): string {
+  if (max <= 0 || value === 0) return "0%";
+  return `${Math.max(4, (Math.abs(value) / max) * 100)}%`;
 }
 
 export function Dashboard() {
@@ -55,11 +55,15 @@ export function Dashboard() {
   const owedCents = data.receivables.totalOwedCents;
   const oweCents = data.payables.totalDueCents;
   const expensesCents = data.cash.expensesCents;
-  const bankHeld = Math.max(bankCents, 0);
-  const cashHeld = Math.max(cashCents, 0);
-  const haveCents = bankHeld + cashHeld + owedCents;
-  const scaleMax = Math.max(haveCents, oweCents, 1);
   const netCents = bankCents + cashCents - oweCents;
+  const barMax = Math.max(Math.abs(bankCents), Math.abs(cashCents), Math.abs(owedCents), Math.abs(oweCents), Math.abs(expensesCents), 1);
+  const bars = [
+    { to: "/books/cash", label: "Bank", cents: bankCents, tone: "in" },
+    { to: "/books/cash", label: "Cash", cents: cashCents, tone: "cash" },
+    { to: "/books/receivables", label: "Owed to me", cents: owedCents, tone: "owed" },
+    { to: "/books/payables", label: "I owe", cents: oweCents, tone: "out" },
+    { to: "/books/expenses", label: "Expenses", cents: expensesCents, tone: "spend" },
+  ];
 
   return (
     <div className="page overview-page">
@@ -74,42 +78,22 @@ export function Dashboard() {
           <small>Bank + Cash − I owe</small>
         </div>
 
-        <div className="worth-block">
-          <p className="worth-kicker">What you have</p>
-          <div className="worth-bar" aria-hidden="true">
-            {bankHeld > 0 ? <i className="in" style={{ width: `${share(bankHeld, haveCents)}%` }} /> : null}
-            {cashHeld > 0 ? <i className="cash" style={{ width: `${share(cashHeld, haveCents)}%` }} /> : null}
-            {owedCents > 0 ? <i className="owed" style={{ width: `${share(owedCents, haveCents)}%` }} /> : null}
-          </div>
-          <Link to="/books/cash" className="worth-row">
-            <span><i className="fin-dot in" /> Bank</span>
-            <strong className={bankCents < 0 ? "out" : "in"}>{money(bankCents)}</strong>
-          </Link>
-          <Link to="/books/cash" className="worth-row">
-            <span><i className="fin-dot cash" /> Cash</span>
-            <strong className={cashCents < 0 ? "out" : undefined}>{money(cashCents)}</strong>
-          </Link>
-          <Link to="/books/receivables" className="worth-row">
-            <span><i className="fin-dot owed" /> Owed to me</span>
-            <strong className="owed">{money(owedCents)}</strong>
-          </Link>
+        <div className="worth-bars" aria-label="Bank, cash, owed to me, I owe, and expenses">
+          {bars.map((bar) => (
+            <Link key={bar.label} to={bar.to} className="worth-bar-row">
+              <span className="worth-bar-label">
+                <i className={`fin-dot ${bar.tone}`} />
+                {bar.label}
+              </span>
+              <span className="worth-bar-track" aria-hidden="true">
+                <i className={bar.tone} style={{ width: barWidth(bar.cents, barMax) }} />
+              </span>
+              <strong className={bar.cents < 0 || bar.tone === "out" || bar.tone === "spend" ? "out" : bar.tone === "owed" ? "owed" : bar.tone === "in" ? "in" : undefined}>
+                {money(bar.cents)}
+              </strong>
+            </Link>
+          ))}
         </div>
-
-        <div className="worth-block">
-          <p className="worth-kicker">What you owe</p>
-          <div className="worth-bar owe-track" aria-hidden="true">
-            {oweCents > 0 ? <i className="out" style={{ width: `${share(oweCents, scaleMax)}%` }} /> : null}
-          </div>
-          <Link to="/books/payables" className="worth-row">
-            <span><i className="fin-dot out" /> I owe</span>
-            <strong className="out">{money(oweCents)}</strong>
-          </Link>
-        </div>
-
-        <Link to="/books/expenses" className="worth-row expense-row">
-          <span><i className="fin-dot out" /> Expenses</span>
-          <strong className="out">{money(expensesCents)}</strong>
-        </Link>
       </section>
     </div>
   );
