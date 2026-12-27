@@ -11,8 +11,6 @@ const tabs: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/books", label: "Home", icon: "home", end: true },
   { to: "/books/expenses", label: "Expenses", icon: "cash" },
   { to: "/books/revenue", label: "Income", icon: "bank" },
-  { to: "/books/cash", label: "Cash", icon: "wallet" },
-  { to: "/books/receivables", label: "Owed", icon: "labour" },
   { to: "/books/reports", label: "Reports", icon: "chart" },
 ];
 
@@ -20,6 +18,8 @@ const menuGroups: { label: string; links: { to: string; label: string; icon: Ico
   {
     label: "Money",
     links: [
+      { to: "/books/cash", label: "Cash & bank", icon: "wallet" },
+      { to: "/books/receivables", label: "Owed to me", icon: "labour" },
       { to: "/books/payables", label: "I owe", icon: "owe" },
       { to: "/books/bills", label: "Bills", icon: "calendar" },
     ],

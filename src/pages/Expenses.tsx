@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type RefObject } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, upload, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { categoryIcon } from "../categoryIcon";
 import { paymentIcon } from "../paymentIcon";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
@@ -28,6 +29,43 @@ function paymentShort(name: string): string {
   const key = name.trim().toLowerCase();
   if (key === "bank transfer" || key === "bank") return "Bank";
   return name;
+}
+
+type Balances = { cashCents: number; bankCents: number };
+
+type Pocket = { balances: Balances; methods: NamedOption[]; previous?: { cents: number; cash: boolean } };
+
+/** Same rule as the Cash page: a payment method named with "cash" spends cash, anything else spends from the bank. */
+function isCashMethod(name: string): boolean {
+  return name.toLowerCase().includes("cash");
+}
+
+function PocketLine({ pocket, amount, methodId }: { pocket: Pocket; amount: string; methodId: string }) {
+  const { balances, methods, previous } = pocket;
+  const method = methods.find((row) => row.id === methodId);
+  if (!method) {
+    return (
+      <p className="site-funds" data-site-funds>
+        Cash {money(balances.cashCents)} · Bank {money(balances.bankCents)}
+      </p>
+    );
+  }
+  const cash = isCashMethod(method.name);
+  const room = (cash ? balances.cashCents : balances.bankCents) + (previous && previous.cash === cash ? previous.cents : 0);
+  const paise = amountToPaise(amount);
+  let text: string;
+  let short = false;
+  if (paise == null) text = cash ? `${money(room)} cash on hand` : `${money(room)} in the bank`;
+  else if (paise <= room) text = cash ? `${money(room - paise)} cash left after this` : `${money(room - paise)} left in the bank after this`;
+  else {
+    short = true;
+    text = `${money(paise - room)} more than your ${cash ? "cash on hand" : "bank balance"}`;
+  }
+  return (
+    <p className={short ? "site-funds short" : "site-funds"} aria-live="polite" data-site-funds>
+      {text}
+    </p>
+  );
 }
 
 function amountToPaise(value: string): number | null {
@@ -148,7 +186,9 @@ function SiteExpenseFields({
   newPayRef,
   detailsOpen,
   onDetailsOpen,
+  pocket,
 }: {
+  pocket?: Pocket;
   date?: string;
   onDate?: (value: string) => void;
   amount: string;
@@ -242,6 +282,7 @@ function SiteExpenseFields({
             </div>
           </div>
         </div>
+        {pocket ? <PocketLine pocket={pocket} amount={amount} methodId={paymentMethodId} /> : null}
         {newPayOpen ? (
           <NewOptionRow
             inputRef={newPayRef}
@@ -350,6 +391,10 @@ function SiteExpenseFields({
 export function Expenses() {
   const { data, error, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
   const { data: revenueData } = useLoad(() => api<RevenuePage>("/api/revenues"));
+  const { data: balances, reload: reloadBalances } = useLoad(() => api<Balances>("/api/cash"));
+  useEffect(() => {
+    if (data) void reloadBalances({ silent: true });
+  }, [data, reloadBalances]);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = searchParams.get("focus");
@@ -466,6 +511,7 @@ export function Expenses() {
   const detail = detailId ? entries.find((entry) => entry.id === detailId) ?? null : null;
   const sheetOpen = sheetMode === "add" || Boolean(detail);
   const editingEntry = sheetMode === "edit" ? detail : null;
+  const pocketBase = balances ? { balances: { cashCents: balances.cashCents, bankCents: balances.bankCents }, methods: data?.paymentMethods ?? [] } : null;
 
   useEffect(() => {
     setCalendarMonth(spentOn.slice(0, 7));
@@ -637,7 +683,7 @@ export function Expenses() {
 
   async function lockExpense(entry: Expense) {
     if (entry.locked) return;
-    if (!window.confirm("Lock this expense? It cannot be changed after that.")) return;
+    if (!(await askConfirm({ title: "Lock expense", message: "Lock this expense? It cannot be changed after that.", confirmLabel: "Lock expense", danger: true }))) return;
     setFormError("");
     try {
       await api(`/api/expenses/${entry.id}/lock`, { method: "POST", body: "{}" });
@@ -742,12 +788,12 @@ export function Expenses() {
     const paise = amountToPaise(options.amount);
     if (paise == null) throw new Error("Enter an amount.");
     const previous = options.editingId ? entries.find((entry) => entry.id === options.editingId) : undefined;
-    if (!confirmClosedMonth([options.spentOn, previous?.spentOn ?? ""], closedMonths)) throw new SaveCancelled();
+    if (!(await confirmClosedMonth([options.spentOn, previous?.spentOn ?? ""], closedMonths))) throw new SaveCancelled();
     const duplicate = findDuplicate(paise, options.categoryId, options.spentOn, options.editingId);
     if (duplicate) {
       const same = `${money(duplicate.amountCents)} · ${duplicate.categoryName}`;
       const when = options.spentOn === today ? "today" : formatDateLong(options.spentOn);
-      if (!window.confirm(`Already saved ${when}: ${same}. ${options.editingId ? "Save anyway?" : "Add anyway?"}`)) {
+      if (!(await askConfirm({ title: "Possible duplicate", message: `Already saved ${when}: ${same}.`, confirmLabel: options.editingId ? "Save anyway" : "Add anyway" }))) {
         throw new SaveCancelled();
       }
     }
@@ -839,8 +885,8 @@ export function Expenses() {
   }
 
   async function removeReceipt(entry: Expense) {
-    if (!confirmClosedMonth([entry.spentOn], closedMonths)) return;
-    if (!window.confirm("Remove this receipt?")) return;
+    if (!(await confirmClosedMonth([entry.spentOn], closedMonths))) return;
+    if (!(await askConfirm({ title: "Remove receipt", message: "Remove this receipt from the expense?", confirmLabel: "Remove", danger: true }))) return;
     setSheetError("");
     try {
       await api(`/api/expenses/${entry.id}/receipt`, { method: "DELETE" });
@@ -859,7 +905,7 @@ export function Expenses() {
       setDetailError("Choose a JPG, PNG, WEBP, or PDF under 5 MB.");
       return;
     }
-    if (!confirmClosedMonth([entry.spentOn], closedMonths)) return;
+    if (!(await confirmClosedMonth([entry.spentOn], closedMonths))) return;
     setDetailError("");
     try {
       await upload(`/api/expenses/${entry.id}/receipt`, picked);
@@ -872,13 +918,13 @@ export function Expenses() {
   }
 
   async function addReviewNote(entry: Expense, text: string) {
-    if (!confirmClosedMonth([entry.spentOn], closedMonths)) throw new SaveCancelled();
+    if (!(await confirmClosedMonth([entry.spentOn], closedMonths))) throw new SaveCancelled();
     await api(`/api/expenses/${entry.id}/review-notes`, { method: "POST", body: JSON.stringify({ note: text }) });
     await reload({ silent: true });
   }
 
   async function clearReview(entry: Expense, text: string) {
-    if (!confirmClosedMonth([entry.spentOn], closedMonths)) throw new SaveCancelled();
+    if (!(await confirmClosedMonth([entry.spentOn], closedMonths))) throw new SaveCancelled();
     await api(`/api/expenses/${entry.id}/review`, {
       method: "PATCH",
       body: JSON.stringify({ needsReview: false, note: text }),
@@ -971,6 +1017,7 @@ export function Expenses() {
             newPayRef={newPayRef}
             detailsOpen={detailsOpen}
             onDetailsOpen={setDetailsOpen}
+            pocket={pocketBase ?? undefined}
           />
           {formError ? <p className="site-alert">{formError}</p> : null}
           {saved ? (
@@ -1178,6 +1225,11 @@ export function Expenses() {
               newPayRef={sheetNewPayRef}
               detailsOpen={sheetDetailsOpen}
               onDetailsOpen={setSheetDetailsOpen}
+              pocket={
+                pocketBase
+                  ? { ...pocketBase, previous: editingEntry ? { cents: editingEntry.amountCents, cash: isCashMethod(editingEntry.paymentMethodName ?? "") } : undefined }
+                  : undefined
+              }
             />
             {sheetError ? <p className="site-alert">{sheetError}</p> : null}
             <SheetActions

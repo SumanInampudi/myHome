@@ -1,5 +1,7 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { formatDateShort, money, paiseToInput, todayISO } from "../format";
@@ -63,6 +65,23 @@ export function Receivables() {
   const { data, error, loading, reload } = useLoad(() => api<ReceivablePage>("/api/receivables"));
   const [filter, setFilter] = useState<Filter>("open");
   const [detailId, setDetailId] = useState<string | null>(null);
+
+  const [focusParams, setFocusParams] = useSearchParams();
+  useEffect(() => {
+    const id = focusParams.get("focus");
+    if (!id || !data) return;
+    if (data.entries.some((entry) => entry.id === id)) {
+      setFilter("all");
+      setDetailId(id);
+    }
+    setFocusParams(
+      (params) => {
+        params.delete("focus");
+        return params;
+      },
+      { replace: true },
+    );
+  }, [focusParams, data, setFocusParams]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -172,7 +191,7 @@ export function Receivables() {
   }
 
   async function lockEntry(entry: Receivable) {
-    if (!window.confirm(`Lock ${entry.personName}'s entry? Its name, amount, and dates can't be changed after that. Repayments can still be recorded.`)) return;
+    if (!(await askConfirm({ title: "Lock entry", message: `Lock ${entry.personName}'s entry? Its name, amount, and dates can't be changed after that. Repayments can still be recorded.`, confirmLabel: "Lock entry", danger: true }))) return;
     try {
       await api(`/api/receivables/${entry.id}/lock`, { method: "POST", body: "{}" });
       await reload();
@@ -207,6 +226,7 @@ export function Receivables() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         title="Owed to me"
         lede="Money people owe you. Track daily interest and repayments separately from expenses and revenue."
         action={

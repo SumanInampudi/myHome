@@ -135,6 +135,7 @@ export function Settlement() {
   return (
     <div className="page settle-page">
       <PageHeader
+        back="/books"
         title="Settlement"
         lede="Share of profit follows who invested. Record a payout when cash actually moves."
         action={

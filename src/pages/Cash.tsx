@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { entryHref } from "../entryLinks";
@@ -141,7 +142,7 @@ export function Cash() {
   }
 
   async function lockMove(entry: Movement) {
-    if (!window.confirm("Lock this cash entry? It cannot be changed after that.")) return;
+    if (!(await askConfirm({ title: "Lock cash entry", message: "Lock this cash entry? It cannot be changed after that.", confirmLabel: "Lock entry", danger: true }))) return;
     try {
       await api(`/api/cash/movements/${entry.id}/lock`, { method: "POST", body: "{}" });
       await reload();
@@ -153,6 +154,7 @@ export function Cash() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         title="Cash"
         lede="Withdrawals add to cash in hand. Cash expenses, and cash put back in the bank, reduce it. Bank and cash together stay the same until the cash is spent."
         action={

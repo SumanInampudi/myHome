@@ -42,6 +42,7 @@ export function Receipts() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         title="Receipt wall"
         lede={data ? `${formatMonthLong(data.month)} · ${withReceipt} of ${data.tiles.length} entries have a receipt` : "Every receipt for the month in one place."}
         action={

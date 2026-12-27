@@ -1,5 +1,7 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { formatDateShort, money, paiseToInput, todayISO } from "../format";
@@ -78,6 +80,23 @@ export function Payables() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
+
+  const [focusParams, setFocusParams] = useSearchParams();
+  useEffect(() => {
+    const id = focusParams.get("focus");
+    if (!id || !data) return;
+    if (data.entries.some((entry) => entry.id === id)) {
+      setFilter("all");
+      setDetailId(id);
+    }
+    setFocusParams(
+      (params) => {
+        params.delete("focus");
+        return params;
+      },
+      { replace: true },
+    );
+  }, [focusParams, data, setFocusParams]);
   useTitle("I owe · My Pocket");
 
   const entries = data?.entries ?? [];
@@ -176,7 +195,7 @@ export function Payables() {
   }
 
   async function lockEntry(entry: Payable) {
-    if (!window.confirm(`Lock ${entry.personName}'s entry? It cannot be changed after that.`)) return;
+    if (!(await askConfirm({ title: "Lock entry", message: `Lock ${entry.personName}'s entry? It cannot be changed after that.`, confirmLabel: "Lock entry", danger: true }))) return;
     try {
       await api(`/api/payables/${entry.id}/lock`, { method: "POST", body: "{}" });
       await reload();
@@ -188,6 +207,7 @@ export function Payables() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         title="I owe"
         lede="Money you borrowed. The amount received is added to bank or cash. Repaying principal and interest comes back out of the pocket you choose."
         action={

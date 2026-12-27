@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, upload, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { useAuth } from "../auth";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
 import { EntryMenu } from "../components/ledger/EntryMenu";
@@ -163,7 +164,7 @@ export function Investments() {
 
   async function lockInvestment(entry: Investment) {
     if (entry.locked) return;
-    if (!window.confirm(`Lock this investment from ${entry.investorName}? It cannot be changed after that.`)) return;
+    if (!(await askConfirm({ title: "Lock investment", message: `Lock this investment from ${entry.investorName}? It cannot be changed after that.`, confirmLabel: "Lock investment", danger: true }))) return;
     setFormError("");
     try {
       if (editing === entry.id) resetForm();
@@ -185,7 +186,7 @@ export function Investments() {
     const editingId = editing;
     if (editingId) {
       const previous = entries.find((entry) => entry.id === editingId);
-      if (!confirmClosedMonth([investedOn, previous?.investedOn ?? ""], closedMonths)) return;
+      if (!(await confirmClosedMonth([investedOn, previous?.investedOn ?? ""], closedMonths))) return;
     }
     if (investorKey === "other" && !editingId) {
       setFormError("Choose Bunnu or Suman.");
@@ -227,7 +228,7 @@ export function Investments() {
   async function removeReceipt() {
     if (!editing) return;
     const previous = entries.find((entry) => entry.id === editing);
-    if (!confirmClosedMonth([previous?.investedOn ?? ""], closedMonths)) return;
+    if (!(await confirmClosedMonth([previous?.investedOn ?? ""], closedMonths))) return;
     setFormError("");
     try {
       await api(`/api/investments/${editing}/receipt`, { method: "DELETE" });
@@ -238,13 +239,13 @@ export function Investments() {
   }
 
   async function addReviewNote(entry: Investment, note: string) {
-    if (!confirmClosedMonth([entry.investedOn], closedMonths)) throw new SaveCancelled();
+    if (!(await confirmClosedMonth([entry.investedOn], closedMonths))) throw new SaveCancelled();
     await api(`/api/investments/${entry.id}/review-notes`, { method: "POST", body: JSON.stringify({ note }) });
     await reload();
   }
 
   async function clearReview(entry: Investment, note: string) {
-    if (!confirmClosedMonth([entry.investedOn], closedMonths)) throw new SaveCancelled();
+    if (!(await confirmClosedMonth([entry.investedOn], closedMonths))) throw new SaveCancelled();
     await api(`/api/investments/${entry.id}/review`, {
       method: "PATCH",
       body: JSON.stringify({ needsReview: false, note }),

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
 import { ExpenseCalendar } from "../components/ledger/ExpenseCalendar";
 import { flyLeaf, flyMoney } from "../components/ledger/moneyFlight";
@@ -154,7 +155,7 @@ export function Revenue() {
 
   async function lockRevenue(entry: RevenueEntry) {
     if (entry.locked) return;
-    if (!window.confirm("Lock this revenue? It cannot be changed after that.")) return;
+    if (!(await askConfirm({ title: "Lock income", message: "Lock this income entry? It cannot be changed after that.", confirmLabel: "Lock income", danger: true }))) return;
     setFormError("");
     try {
       if (editing === entry.id) resetForm();
@@ -172,7 +173,7 @@ export function Revenue() {
     const editingId = editing;
     if (editingId) {
       const previous = entries.find((entry) => entry.id === editingId);
-      if (!confirmClosedMonth([receivedOn, previous?.receivedOn ?? ""], closedMonths)) return;
+      if (!(await confirmClosedMonth([receivedOn, previous?.receivedOn ?? ""], closedMonths))) return;
     }
     setFormError("");
     setSaving(true);
@@ -209,13 +210,13 @@ export function Revenue() {
   }
 
   async function addReviewNote(entry: RevenueEntry, note: string) {
-    if (!confirmClosedMonth([entry.receivedOn], closedMonths)) throw new SaveCancelled();
+    if (!(await confirmClosedMonth([entry.receivedOn], closedMonths))) throw new SaveCancelled();
     await api(`/api/revenues/${entry.id}/review-notes`, { method: "POST", body: JSON.stringify({ note }) });
     await reload();
   }
 
   async function clearReview(entry: RevenueEntry, note: string) {
-    if (!confirmClosedMonth([entry.receivedOn], closedMonths)) throw new SaveCancelled();
+    if (!(await confirmClosedMonth([entry.receivedOn], closedMonths))) throw new SaveCancelled();
     await api(`/api/revenues/${entry.id}/review`, {
       method: "PATCH",
       body: JSON.stringify({ needsReview: false, note }),

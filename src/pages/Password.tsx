@@ -41,6 +41,7 @@ export function Password() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         eyebrow={user?.email ?? "Account"}
         title="Password"
         lede="Change the password for this account. There is no reset email, so keep the new one somewhere you can find it."

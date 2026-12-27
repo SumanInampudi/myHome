@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider } from "./auth";
 import { App } from "./App";
+import { ConfirmHost } from "./confirm";
 import { LoadLockProvider } from "./loadLock";
 import { PullRefresh } from "./PullRefresh";
 import { ThemeProvider } from "./theme";
@@ -20,6 +21,7 @@ createRoot(root).render(
             <PullRefresh>
               <App />
             </PullRefresh>
+            <ConfirmHost />
           </AuthProvider>
         </LoadLockProvider>
       </ThemeProvider>

@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 import { formatDateShort, todayISO } from "../format";
 import { PhoneNav } from "./PhoneNav";
 import { ThemePicker } from "./ThemePicker";
+import { Icon } from "./ui";
 import { BrandMark } from "./ui/BrandMark";
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -19,6 +20,9 @@ export function Shell({ children }: { children: ReactNode }) {
           </NavLink>
           <div className="header-tools">
             <time className="header-date" dateTime={todayISO()}>{formatDateShort(todayISO())}</time>
+            <NavLink to="/books/search" className="icon-btn" aria-label="Search" title="Search">
+              <Icon name="search" />
+            </NavLink>
             <ThemePicker />
           </div>
         </div>

@@ -68,7 +68,7 @@ export function ReviewDeck() {
 
   const clear = useCallback(async () => {
     if (!current || busy) return;
-    if (!confirmClosedMonth([current.date], closedMonths)) {
+    if (!(await confirmClosedMonth([current.date], closedMonths))) {
       setDrag({ x: 0, y: 0 });
       return;
     }
@@ -104,7 +104,7 @@ export function ReviewDeck() {
   async function sendNote(event: FormEvent) {
     event.preventDefault();
     if (!current) return;
-    if (!confirmClosedMonth([current.date], closedMonths)) return;
+    if (!(await confirmClosedMonth([current.date], closedMonths))) return;
     setBusy(true);
     setFailure("");
     try {
@@ -172,6 +172,7 @@ export function ReviewDeck() {
   return (
     <div className="page review-deck">
       <PageHeader
+        back="/books"
         title="Review"
         lede={loading ? "Loading…" : items.length ? `${items.length} flagged · ${cleared} cleared this visit` : "Nothing is flagged."}
         action={

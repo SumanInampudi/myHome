@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, BottomSheet, Button, Icon, PageHeader, SheetActions, useTitle } from "../components/ui";
 import type { NamedOption } from "../types";
@@ -34,7 +35,7 @@ export function RevenueComponents() {
     const next = name.trim();
     if (editingRow && editingRow.entryCount > 0 && next !== editingRow.name) {
       const uses = editingRow.entryCount === 1 ? "1 revenue entry" : `${editingRow.entryCount} revenue entries`;
-      const ok = window.confirm(`“${editingRow.name}” is used on ${uses}. Renaming it to “${next}” will change the name on every one of them.`);
+      const ok = await askConfirm({ title: "Rename income type", message: `“${editingRow.name}” is used on ${uses}. Renaming it to “${next}” will change the name on every one of them.`, confirmLabel: "Rename" });
       if (!ok) return;
     }
     setFormError("");
@@ -55,7 +56,7 @@ export function RevenueComponents() {
 
   async function remove(component: NamedOption) {
     if (component.entryCount > 0) return;
-    if (!window.confirm(`Remove the “${component.name}” revenue component?`)) return;
+    if (!(await askConfirm({ title: "Remove income type", message: `Remove the “${component.name}” income type?`, confirmLabel: "Remove", danger: true }))) return;
     setFormError("");
     try {
       await api(`/api/revenue-components/${component.id}`, { method: "DELETE" });
@@ -69,6 +70,7 @@ export function RevenueComponents() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         title="Revenue components"
         lede="A component name is shared. Renaming it updates every revenue entry that uses it. A component with revenue cannot be removed."
         action={

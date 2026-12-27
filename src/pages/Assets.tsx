@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { entryHref } from "../entryLinks";
@@ -97,7 +98,7 @@ export function Assets() {
   }
 
   async function remove(asset: Asset) {
-    if (!window.confirm(`Remove “${asset.name}” from the asset register? Expenses are not changed.`)) return;
+    if (!(await askConfirm({ title: "Remove asset", message: `Remove “${asset.name}” from the asset register? Expenses are not changed.`, confirmLabel: "Remove", danger: true }))) return;
     try {
       await api(`/api/assets/${asset.id}`, { method: "DELETE" });
       await reload();
@@ -109,6 +110,7 @@ export function Assets() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         title="Assets"
         lede={
           data

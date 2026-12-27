@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { confirmClosedMonth } from "../closedMonth";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
@@ -103,7 +104,7 @@ export function Bills() {
   }
 
   async function remove(bill: Bill) {
-    if (!window.confirm(`Remove the “${bill.name}” bill? Bills with payments can only be paused.`)) return;
+    if (!(await askConfirm({ title: "Remove bill", message: `Remove the “${bill.name}” bill? Bills with payments can only be paused.`, confirmLabel: "Remove", danger: true }))) return;
     setFormError("");
     try {
       await api(`/api/bills/${bill.id}`, { method: "DELETE" });
@@ -134,7 +135,7 @@ export function Bills() {
 
   async function pay(event: FormEvent, bill: Bill) {
     event.preventDefault();
-    if (!confirmClosedMonth([paidOn], data?.closedMonths ?? [])) return;
+    if (!(await confirmClosedMonth([paidOn], data?.closedMonths ?? []))) return;
     setSaving(true);
     setFormError("");
     try {
@@ -195,6 +196,7 @@ export function Bills() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         title="Bills"
         lede={data ? `${formatMonthLong(data.month)} · ${money(dueTotal)} still to pay · ${money(paidTotal)} paid` : "Recurring bills and when they are due."}
         action={

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, errorMessage, upload } from "../api";
+import { askConfirm, type ConfirmOptions } from "../confirm";
 import { documentsChanged, expiryText } from "../documentAlerts";
 import { EmptyLeaf } from "../components/EmptyLeaf";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
@@ -204,8 +205,8 @@ export function Documents() {
     }
   }
 
-  async function act(doc: Doc, path: string, confirmText: string, failText: string) {
-    if (confirmText && !window.confirm(confirmText)) return;
+  async function act(doc: Doc, path: string, ask: ConfirmOptions | null, failText: string) {
+    if (ask && !(await askConfirm(ask))) return;
     setBusy(true);
     setDetailError("");
     try {
@@ -253,6 +254,7 @@ export function Documents() {
   return (
     <div className="page">
       <PageHeader
+        back="/books"
         title="Documents"
         lede={lede}
         action={
@@ -394,7 +396,7 @@ export function Documents() {
                 <Icon name="history" />
               </button>
               {detail.archivedAt ? (
-                <button className="icon-btn" type="button" aria-label="Restore" title="Restore" disabled={busy} onClick={() => void act(detail, "restore", "", "Could not restore that document.")}>
+                <button className="icon-btn" type="button" aria-label="Restore" title="Restore" disabled={busy} onClick={() => void act(detail, "restore", null, "Could not restore that document.")}>
                   <Icon name="refresh" />
                 </button>
               ) : (
@@ -428,7 +430,7 @@ export function Documents() {
                         aria-label="Lock"
                         title="Lock"
                         disabled={busy}
-                        onClick={() => void act(detail, "lock", "Lock this document? Its details and files cannot be changed after that.", "Could not lock that document.")}
+                        onClick={() => void act(detail, "lock", { title: "Lock document", message: "Lock this document? Its details and files cannot be changed after that.", confirmLabel: "Lock document", danger: true }, "Could not lock that document.")}
                       >
                         <Icon name="unlock" />
                       </button>
@@ -443,7 +445,7 @@ export function Documents() {
                     aria-label="Archive"
                     title="Archive"
                     disabled={busy}
-                    onClick={() => void act(detail, "archive", `Archive “${detail.title}”? You can restore it later from Archived.`, "Could not archive that document.")}
+                    onClick={() => void act(detail, "archive", { title: "Archive document", message: `Archive “${detail.title}”? You can restore it later from Archived.`, confirmLabel: "Archive" }, "Could not archive that document.")}
                   >
                     <Icon name="archive" />
                   </button>
