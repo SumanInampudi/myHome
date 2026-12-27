@@ -134,6 +134,25 @@ export function Cash() {
     setDrafts((list) => list.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
   }
 
+  async function removeDraft(draft: AccountDraft) {
+    const saved = draft.id ? accounts.find((account) => account.id === draft.id) : null;
+    if (saved) {
+      if (saved.balanceCents !== 0) {
+        setFormError(`${saved.name} still has ${money(saved.balanceCents)}. Move it to another account first, then remove ${saved.name}.`);
+        return;
+      }
+      const ok = await askConfirm({
+        title: "Remove bank account",
+        message: `Remove ${saved.name}? Its balance is ₹0. This happens when you save.`,
+        confirmLabel: "Remove",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setFormError("");
+    setDrafts((list) => list.filter((item) => item.key !== draft.key));
+  }
+
   async function saveMove(event: FormEvent) {
     event.preventDefault();
     if (fromAccount === toAccount) {
@@ -382,7 +401,7 @@ export function Cash() {
                     className="icon-btn"
                     aria-label={`Remove ${draft.name || "this account"}`}
                     title="Remove"
-                    onClick={() => setDrafts((list) => list.filter((item) => item.key !== draft.key))}
+                    onClick={() => void removeDraft(draft)}
                   >
                     <Icon name="x" />
                   </button>

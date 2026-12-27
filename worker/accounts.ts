@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { rupees } from "./activity";
 import { InputError } from "./errors";
 import type { AppEnv, BookDb } from "./types";
 import { day, jsonObject, labelName, moneyCents } from "./validate";
@@ -161,10 +162,15 @@ export function registerAccounts(app: Hono<AppEnv>): void {
       }
     }
 
-    for (const row of existing) {
-      if (seen.has(row.id)) continue;
+    const removing = existing.filter((row) => !seen.has(row.id));
+    const balances = removing.length ? new Map((await accountBalances(db)).accounts.map((account) => [account.id, account.balanceCents])) : null;
+    for (const row of removing) {
       if (row.id === CASH_ACCOUNT || row.id === MAIN_BANK) throw new InputError(`${row.name} can't be removed.`);
-      if ((await entriesIn(db, row.id)) > 0) throw new InputError(`${row.name} has entries, so it can't be removed.`);
+      const balance = balances?.get(row.id) ?? 0;
+      if (balance !== 0) {
+        throw new InputError(`${row.name} still has ${rupees(balance)}. Move it to another account first, then remove ${row.name}.`);
+      }
+      if ((await entriesIn(db, row.id)) > 0) throw new InputError(`${row.name} has past entries, so it stays to keep that history.`);
       statements.push(db.prepare("DELETE FROM accounts WHERE id = ?").bind(row.id));
     }
 
