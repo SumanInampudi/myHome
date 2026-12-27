@@ -23,6 +23,9 @@ export function Shell({ children }: { children: ReactNode }) {
             <NavLink to="/books/search" className="icon-btn" aria-label="Search" title="Search">
               <Icon name="search" />
             </NavLink>
+            <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh" onClick={() => window.location.reload()}>
+              <Icon name="refresh" />
+            </button>
             <ThemePicker />
           </div>
         </div>
