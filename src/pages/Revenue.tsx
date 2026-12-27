@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { banksOf, CASH_ACCOUNT, isCashMethod, lastBank, rememberBank, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
@@ -21,6 +22,9 @@ type RevenuePage = { entries: RevenueEntry[]; components: NamedOption[]; payment
 export function Revenue() {
   const navigate = useNavigate();
   const { data, error, loading, reload } = useLoad(() => api<RevenuePage>("/api/revenues"));
+  const { data: accountList } = useLoad(() => api<AccountList>("/api/accounts"));
+  const banks = banksOf(accountList?.accounts ?? []);
+  const [bankId, setBankId] = useState("");
   const [amount, setAmount] = useState("");
   const [receivedOn, setReceivedOn] = useState(todayISO);
   const [note, setNote] = useState("");
@@ -49,6 +53,14 @@ export function Revenue() {
       setPaymentMethodId(bank?.id ?? data.paymentMethods[0]?.id ?? "");
     }
   }, [data, componentId, paymentMethodId]);
+
+  useEffect(() => {
+    if (accountList && !banksOf(accountList.accounts).some((bank) => bank.id === bankId)) setBankId(lastBank(accountList.accounts));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the account list changes
+  }, [accountList]);
+
+  const pickedMethod = data?.paymentMethods.find((method) => method.id === paymentMethodId);
+  const askBank = banks.length > 1 && Boolean(pickedMethod) && !isCashMethod(pickedMethod?.name ?? "");
 
   const entries = data?.entries ?? [];
   const reviewCount = entries.filter((entry) => entry.needsReview).length;
@@ -150,6 +162,7 @@ export function Revenue() {
     setNote(entry.note);
     setComponentId(entry.componentId);
     setPaymentMethodId(entry.paymentMethodId ?? "");
+    setBankId(banks.some((bank) => bank.id === entry.accountId) ? entry.accountId : lastBank(accountList?.accounts ?? []));
     setFormError("");
   }
 
@@ -180,8 +193,9 @@ export function Revenue() {
     try {
       const saved = await api<RevenueEntry>(editingId ? `/api/revenues/${editingId}` : "/api/revenues", {
         method: editingId ? "PATCH" : "POST",
-        body: JSON.stringify({ amount, receivedOn, note, componentId, paymentMethodId }),
+        body: JSON.stringify({ amount, receivedOn, note, componentId, paymentMethodId, accountId: bankId }),
       });
+      if (saved.accountId !== CASH_ACCOUNT) rememberBank(saved.accountId);
       const launch = editingId ? null : amountRef.current?.getBoundingClientRect() ?? null;
       if (editingId) {
         resetForm();
@@ -260,6 +274,18 @@ export function Revenue() {
             ))}
           </select>
         </label>
+        {askBank ? (
+          <label className="exp-field exp-category">
+            <span>Into bank</span>
+            <select required aria-label="Into bank" value={bankId} onChange={(event) => setBankId(event.target.value)}>
+              {banks.map((bank) => (
+                <option key={bank.id} value={bank.id}>
+                  {bank.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="exp-field exp-note">
           <span>Note</span>
           <input aria-label="Note" placeholder="Optional" maxLength={400} value={note} onChange={(event) => setNote(event.target.value)} />
@@ -356,7 +382,10 @@ export function Revenue() {
                   className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : "", editing === entry.id ? "editing" : ""].filter(Boolean).join(" ") || undefined}
                 >
                   <div className="day-item">
-                    <NoteName name={entry.componentName} note={[entry.paymentMethodName, entry.note].filter(Boolean).join("\n")} />
+                    <NoteName
+                      name={entry.componentName}
+                      note={[[entry.paymentMethodName, banks.length > 1 && entry.accountId !== CASH_ACCOUNT ? entry.accountName : ""].filter(Boolean).join(" · "), entry.note].filter(Boolean).join("\n")}
+                    />
                     <strong className="amount-in">{money(entry.amountCents)}</strong>
                     <span className="day-tools">
                       <LockControl locked={entry.locked} pop={lockPopId === entry.id} onLock={entry.locked ? undefined : () => void lockRevenue(entry)} />

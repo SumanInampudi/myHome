@@ -39,6 +39,8 @@ export type Expense = {
   receiptSize: number | null;
   paymentMethodId: string | null;
   paymentMethodName: string;
+  accountId: string;
+  accountName: string;
   locked: boolean;
   log: LedgerLog[];
 };
@@ -69,6 +71,8 @@ export type Revenue = {
   componentName: string;
   paymentMethodId: string | null;
   paymentMethodName: string;
+  accountId: string;
+  accountName: string;
   enteredByName: string;
   createdAt: string;
   needsReview: boolean;

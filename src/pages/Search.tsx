@@ -47,6 +47,11 @@ function owedMeta(entry: Owed, verb: string): string {
   return entry.settled ? `${verb} · settled` : `${verb} · ${money(entry.remainingCents)} left`;
 }
 
+function payMeta(entry: { paymentMethodName: string; accountId: string; accountName: string }): string {
+  const bank = entry.accountId !== "cash" && entry.accountName && entry.accountName !== entry.paymentMethodName ? entry.accountName : "";
+  return [entry.paymentMethodName, bank].filter(Boolean).join(" · ");
+}
+
 export function Search() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -87,9 +92,9 @@ export function Search() {
         amountCents: entry.amountCents,
         label: entry.categoryName,
         note: entry.note,
-        meta: entry.paymentMethodName,
+        meta: payMeta(entry),
         link: focusLink("/books/expenses", entry.id, entry.spentOn),
-        score: scoreOf(query, entry.amountCents, entry.spentOn, [entry.note, entry.categoryName, entry.paymentMethodName, entry.receiptName]),
+        score: scoreOf(query, entry.amountCents, entry.spentOn, [entry.note, entry.categoryName, entry.paymentMethodName, entry.accountName, entry.receiptName]),
       })),
       ...(incomes.data?.entries ?? []).map((entry) => ({
         kind: "income" as const,
@@ -98,9 +103,9 @@ export function Search() {
         amountCents: entry.amountCents,
         label: entry.componentName,
         note: entry.note,
-        meta: entry.paymentMethodName,
+        meta: payMeta(entry),
         link: focusLink("/books/revenue", entry.id, entry.receivedOn),
-        score: scoreOf(query, entry.amountCents, entry.receivedOn, [entry.note, entry.componentName, entry.paymentMethodName]),
+        score: scoreOf(query, entry.amountCents, entry.receivedOn, [entry.note, entry.componentName, entry.paymentMethodName, entry.accountName]),
       })),
       ...(lent.data?.entries ?? []).map((entry) => ({
         kind: "owed" as const,

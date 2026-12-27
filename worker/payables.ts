@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { CASH_ACCOUNT, MAIN_BANK, mustAccount } from "./accounts";
 import { InputError } from "./errors";
 import { istToday } from "./reports";
 import type { AppEnv, BookDb } from "./types";
@@ -51,11 +52,6 @@ function optionalRate(raw: unknown): number {
   return Math.round(value * 100) / 100;
 }
 
-function pocketOf(raw: unknown, label: string): "bank" | "cash" {
-  if (raw === "cash" || raw === "bank") return raw;
-  if (raw === undefined || raw === null || raw === "") return "bank";
-  throw new InputError(`Choose Cash or Bank for ${label}.`);
-}
 
 function daysBetween(fromIso: string, toIso: string): number {
   const from = Date.parse(`${fromIso}T00:00:00Z`);
@@ -85,13 +81,13 @@ export function registerPayables(app: Hono<AppEnv>): void {
       c.get("db").prepare(
         `SELECT id, person_name, borrowed_on, due_on, amount_cents,
                 COALESCE(interest_rate_monthly, 0) AS interest_rate_monthly,
-                COALESCE(received_as, 'bank') AS received_as,
+                COALESCE(received_as, '${MAIN_BANK}') AS received_as,
                 note, COALESCE(locked, 0) AS locked
          FROM payables ORDER BY borrowed_on DESC, created_at DESC`,
       ).all<PayableRow>(),
       c.get("db").prepare(
         `SELECT id, payable_id, paid_on, amount_cents, COALESCE(interest_cents, 0) AS interest_cents,
-                COALESCE(paid_from, 'bank') AS paid_from, note
+                COALESCE(paid_from, '${MAIN_BANK}') AS paid_from, note
          FROM payable_payments ORDER BY paid_on DESC, created_at DESC`,
       ).all<PaymentRow>(),
     ]);
@@ -115,7 +111,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
         paidOn: payment.paid_on,
         amountCents: payment.amount_cents,
         interestCents: payment.interest_cents,
-        paidFrom: payment.paid_from === "cash" ? "cash" : "bank",
+        paidFrom: payment.paid_from,
         note: payment.note,
       }));
       const paidCents = history.reduce((sum, payment) => sum + payment.amountCents, 0);
@@ -140,7 +136,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
         dueOn: row.due_on,
         amountCents: row.amount_cents,
         interestRateMonthly: rate,
-        receivedAs: row.received_as === "cash" ? "cash" : "bank",
+        receivedAs: row.received_as,
         paidCents,
         remainingCents,
         accruedCents,
@@ -167,6 +163,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
     const body = await jsonObject(c.req.raw);
     const user = c.get("user");
     const id = crypto.randomUUID();
+    const receivedAs = await mustAccount(c.get("db"), body.receivedAs, "where the money arrived");
     await c.get("db").prepare(
       `INSERT INTO payables
         (id, person_name, borrowed_on, due_on, amount_cents, interest_rate_monthly, received_as, note, locked, created_by, created_at)
@@ -179,7 +176,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
         optionalDay(body.dueOn),
         moneyCents(body.amount),
         optionalRate(body.interestRateMonthly),
-        pocketOf(body.receivedAs, "where the money arrived"),
+        receivedAs.id,
         noteOf(body.note),
         user.id,
         new Date().toISOString(),
@@ -196,6 +193,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
     if (!existing) throw new InputError("That entry was not found.", 404);
     if (Number(existing.locked) === 1) throw new InputError("That entry is locked and cannot be changed.");
     const body = await jsonObject(c.req.raw);
+    const receivedAs = await mustAccount(c.get("db"), body.receivedAs, "where the money arrived");
     await c.get("db").prepare(
       `UPDATE payables
        SET person_name = ?, borrowed_on = ?, due_on = ?, amount_cents = ?, interest_rate_monthly = ?, received_as = ?, note = ?
@@ -207,7 +205,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
         optionalDay(body.dueOn),
         moneyCents(body.amount),
         optionalRate(body.interestRateMonthly),
-        pocketOf(body.receivedAs, "where the money arrived"),
+        receivedAs.id,
         noteOf(body.note),
         id,
       )
@@ -234,7 +232,7 @@ export function registerPayables(app: Hono<AppEnv>): void {
     const amount = optionalMoney(body.amount);
     const interest = optionalMoney(body.interest);
     if (amount <= 0 && interest <= 0) throw new InputError("Enter a principal or interest amount.");
-    const paidFrom = pocketOf(body.paidFrom, "where the payment came from");
+    const paidFrom = (await mustAccount(c.get("db"), body.paidFrom, "where the payment came from")).id;
     const note = noteOf(body.note);
     const user = c.get("user");
     const now = new Date().toISOString();
@@ -253,8 +251,8 @@ export function registerPayables(app: Hono<AppEnv>): void {
         ? `Interest to ${existing.person_name} · ${note}`
         : `Interest to ${existing.person_name}`;
       await c.get("db").prepare(
-        `INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id, account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           crypto.randomUUID(),
@@ -264,7 +262,8 @@ export function registerPayables(app: Hono<AppEnv>): void {
           expenseNote.slice(0, 240),
           user.id,
           now,
-          paidFrom === "cash" ? "pm-cash" : "pm-bank",
+          paidFrom === CASH_ACCOUNT ? "pm-cash" : "pm-bank",
+          paidFrom,
         )
         .run();
     }

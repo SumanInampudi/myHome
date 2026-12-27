@@ -8908,3 +8908,51 @@ html[data-theme="dark"] .doc-versions li {
 }
 .search-clear:hover { color: var(--ink); background: var(--panel-2); }
 .search-hint { max-width: 520px; }
+.worth-row.worth-sub { margin-left: 22px; padding: 6px 10px; }
+.worth-row.worth-sub span { font-size: 14px; }
+.worth-row.worth-sub strong { font-size: 15px; }
+.site-bank-pick { display: grid; gap: 6px; margin-top: 10px; }
+.account-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.account-card {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.account-card.on { border-color: var(--lime); }
+.account-card span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-card span .icon { width: 14px; height: 14px; flex: none; }
+.account-card strong { font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.account-total { margin: 0 0 10px; color: var(--muted); }
+.account-total b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.move-accounts { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; }
+.move-swap { margin-bottom: 4px; }
+.account-drafts { display: grid; gap: 10px; }
+.account-draft { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9rem) 36px; align-items: end; gap: 8px; }
+.account-draft label { display: grid; gap: 4px; min-width: 0; }
+.account-draft label > span { color: var(--muted); font-size: 13px; }
+.account-draft input { width: 100%; min-width: 0; }
+.account-draft-gap { width: 36px; }
+

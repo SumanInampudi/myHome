@@ -264,6 +264,7 @@ type RepeatSource = {
   id: string;
   category_id: string;
   payment_method_id: string | null;
+  account_id: string | null;
   amount_cents: number;
   spent_on: string;
   note: string;
@@ -276,7 +277,7 @@ export async function repeatLastMonthExpenses(db: BookDb, actor: { id: string; n
   const marks = ids.map(() => "?").join(", ");
   const { results } = await db
     .prepare(
-      `SELECT id, category_id, payment_method_id, amount_cents, spent_on, note
+      `SELECT id, category_id, payment_method_id, account_id, amount_cents, spent_on, note
        FROM expenses
        WHERE id IN (${marks}) AND spent_on >= ? AND spent_on < ?`,
     )
@@ -294,13 +295,14 @@ export async function repeatLastMonthExpenses(db: BookDb, actor: { id: string; n
     statements.push(
       db
         .prepare(
-          `INSERT INTO expenses (id, category_id, payment_method_id, amount_cents, spent_on, note, entered_by, created_at, needs_review)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+          `INSERT INTO expenses (id, category_id, payment_method_id, account_id, amount_cents, spent_on, note, entered_by, created_at, needs_review)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         )
         .bind(
           nextId,
           source.category_id,
           source.payment_method_id,
+          source.account_id ?? null,
           numberOf(source.amount_cents),
           repeatOn(source.spent_on, today),
           source.note,

@@ -26,6 +26,7 @@ import revenuePaymentSql from "../migrations/0024_revenue_payment.sql?raw";
 import payablesSql from "../migrations/0025_payables.sql?raw";
 import payableInterestSql from "../migrations/0026_payable_interest.sql?raw";
 import documentsSql from "../migrations/0027_documents.sql?raw";
+import accountsSql from "../migrations/0028_accounts.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
@@ -34,6 +35,7 @@ import { assetTotals, capitalOwed, registerMoney, settleSnapshot } from "./money
 import { mondayOf } from "./pure";
 import { billsNeedingAction, chargingStats, registerStation } from "./station";
 import { registerReceivables } from "./receivables";
+import { accountForMethod, entryAccountSql, registerAccounts } from "./accounts";
 import { registerCash } from "./cash";
 import { registerDocuments } from "./documents";
 import { registerPayables } from "./payables";
@@ -123,6 +125,7 @@ function ensureDb(db: BookDb): Promise<void> {
       .then(() => applyScript(db, payablesSql))
       .then(() => applyScript(db, payableInterestSql))
       .then(() => applyScript(db, documentsSql))
+      .then(() => applyScript(db, accountsSql))
       .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
@@ -545,9 +548,9 @@ app.post("/api/expenses", async (c) => {
   const input = await readExpense(c.get("db"), await jsonObject(c.req.raw));
   const id = crypto.randomUUID();
   await c.get("db").prepare(
-    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString(), input.paymentMethodId)
+    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString(), input.paymentMethodId, input.accountId)
     .run();
   const saved = await mustExpense(c.get("db"), id);
   await recordActivity(c.get("db"), {
@@ -560,6 +563,7 @@ app.post("/api/expenses", async (c) => {
       { label: "Date", value: calendarDay(saved.spent_on) },
       { label: "Type", value: saved.category_name },
       { label: "Payment", value: saved.payment_method_name || "—" },
+      { label: "Account", value: saved.account_name || "—" },
       { label: "Note", value: clip(saved.note) },
     ]),
   });
@@ -571,8 +575,8 @@ app.patch("/api/expenses/:id", async (c) => {
   const before = await mustExpense(c.get("db"), id);
   assertExpenseUnlocked(before);
   const input = await readExpense(c.get("db"), await jsonObject(c.req.raw));
-  await c.get("db").prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ?, vendor = NULL, payment_method_id = ? WHERE id = ?")
-    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, input.paymentMethodId, id)
+  await c.get("db").prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ?, vendor = NULL, payment_method_id = ?, account_id = ? WHERE id = ?")
+    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, input.paymentMethodId, input.accountId, id)
     .run();
   const saved = await mustExpense(c.get("db"), id);
   const detail = await withClosedMonth(
@@ -582,6 +586,7 @@ app.patch("/api/expenses/:id", async (c) => {
       { label: "Date", before: calendarDay(before.spent_on), after: calendarDay(saved.spent_on) },
       { label: "Type", before: before.category_name, after: saved.category_name },
       { label: "Payment", before: before.payment_method_name || "—", after: saved.payment_method_name || "—" },
+      { label: "Account", before: before.account_name || "—", after: saved.account_name || "—" },
       { label: "Note", before: clip(before.note), after: clip(saved.note) },
     ]),
     [before.spent_on, saved.spent_on],
@@ -815,9 +820,9 @@ app.post("/api/revenues", async (c) => {
   const input = await readRevenue(c.get("db"), await jsonObject(c.req.raw));
   const id = crypto.randomUUID();
   await c.get("db").prepare(
-    "INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at, payment_method_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at, payment_method_id, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(id, input.componentId, input.amountCents, input.receivedOn, input.note, user.id, new Date().toISOString(), input.paymentMethodId)
+    .bind(id, input.componentId, input.amountCents, input.receivedOn, input.note, user.id, new Date().toISOString(), input.paymentMethodId, input.accountId)
     .run();
   const saved = await mustRevenue(c.get("db"), id);
   await recordActivity(c.get("db"), {
@@ -829,6 +834,7 @@ app.post("/api/revenues", async (c) => {
       { label: "Amount", value: rupees(numberOf(saved.amount_cents)) },
       { label: "Date", value: calendarDay(saved.received_on) },
       { label: "Component", value: saved.component_name },
+      { label: "Account", value: saved.account_name || "—" },
       { label: "Note", value: clip(saved.note) },
     ]),
   });
@@ -840,8 +846,8 @@ app.patch("/api/revenues/:id", async (c) => {
   const before = await mustRevenue(c.get("db"), id);
   assertRevenueUnlocked(before);
   const input = await readRevenue(c.get("db"), await jsonObject(c.req.raw));
-  await c.get("db").prepare("UPDATE revenues SET component_id = ?, amount_cents = ?, received_on = ?, note = ?, payment_method_id = ? WHERE id = ?")
-    .bind(input.componentId, input.amountCents, input.receivedOn, input.note, input.paymentMethodId, id)
+  await c.get("db").prepare("UPDATE revenues SET component_id = ?, amount_cents = ?, received_on = ?, note = ?, payment_method_id = ?, account_id = ? WHERE id = ?")
+    .bind(input.componentId, input.amountCents, input.receivedOn, input.note, input.paymentMethodId, input.accountId, id)
     .run();
   const saved = await mustRevenue(c.get("db"), id);
   const detail = await withClosedMonth(
@@ -851,6 +857,7 @@ app.patch("/api/revenues/:id", async (c) => {
       { label: "Date", before: calendarDay(before.received_on), after: calendarDay(saved.received_on) },
       { label: "Component", before: before.component_name, after: saved.component_name },
       { label: "Received as", before: before.payment_method_name || "Bank", after: saved.payment_method_name || "Bank" },
+      { label: "Account", before: before.account_name || "—", after: saved.account_name || "—" },
       { label: "Note", before: clip(before.note), after: clip(saved.note) },
     ]),
     [before.received_on, saved.received_on],
@@ -899,6 +906,7 @@ registerBooks(app);
 registerMoney(app);
 registerStation(app);
 registerReceivables(app);
+registerAccounts(app);
 registerCash(app);
 registerPayables(app);
 registerDocuments(app);
@@ -908,11 +916,12 @@ app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 export default app;
 
 const EXPENSE_SELECT = `SELECT e.id, e.amount_cents, e.spent_on, e.note, e.category_id, c.name AS category_name,
-  e.payment_method_id, pm.name AS payment_method_name,
+  e.payment_method_id, pm.name AS payment_method_name, ${entryAccountSql("e", "pm")} AS account_id, acct.name AS account_name,
   u.name AS entered_by_name, e.created_at, e.receipt_name, e.receipt_type, e.receipt_size, e.needs_review, e.vendor, e.locked
   FROM expenses e
   JOIN expense_categories c ON c.id = e.category_id
   LEFT JOIN payment_methods pm ON pm.id = e.payment_method_id
+  LEFT JOIN accounts acct ON acct.id = ${entryAccountSql("e", "pm")}
   JOIN users u ON u.id = e.entered_by`;
 
 const INVESTMENT_SELECT = `SELECT i.id, i.amount_cents, i.invested_on, i.note, i.investor_name, i.investor_user_id,
@@ -921,12 +930,13 @@ const INVESTMENT_SELECT = `SELECT i.id, i.amount_cents, i.invested_on, i.note, i
   JOIN users u ON u.id = i.entered_by`;
 
 const REVENUE_SELECT = `SELECT r.id, r.amount_cents, r.received_on, r.note, r.component_id, c.name AS component_name,
-  r.payment_method_id, pm.name AS payment_method_name,
+  r.payment_method_id, pm.name AS payment_method_name, ${entryAccountSql("r", "pm")} AS account_id, acct.name AS account_name,
   u.name AS entered_by_name, r.created_at, r.needs_review, r.locked
   FROM revenues r
   JOIN revenue_components c ON c.id = r.component_id
   JOIN users u ON u.id = r.entered_by
-  LEFT JOIN payment_methods pm ON pm.id = r.payment_method_id`;
+  LEFT JOIN payment_methods pm ON pm.id = r.payment_method_id
+  LEFT JOIN accounts acct ON acct.id = ${entryAccountSql("r", "pm")}`;
 
 type ExpenseRow = {
   id: string;
@@ -944,6 +954,8 @@ type ExpenseRow = {
   vendor: string | null;
   payment_method_id: string | null;
   payment_method_name: string | null;
+  account_id: string;
+  account_name: string | null;
   locked: number;
 };
 
@@ -980,6 +992,8 @@ type RevenueRow = {
   component_name: string;
   payment_method_id: string | null;
   payment_method_name: string | null;
+  account_id: string;
+  account_name: string | null;
   entered_by_name: string;
   created_at: string;
   needs_review: number;
@@ -1098,6 +1112,8 @@ function expenseJson(row: ExpenseRow, log: ActivityEntry[] = []) {
     needsReview: Number(row.needs_review) === 1,
     paymentMethodId: row.payment_method_id ?? null,
     paymentMethodName: row.payment_method_name ?? "",
+    accountId: row.account_id,
+    accountName: row.account_name ?? "",
     locked: Number(row.locked) === 1,
     log,
   };
@@ -1263,6 +1279,8 @@ function revenueJson(row: RevenueRow, log: ActivityEntry[] = []) {
     componentName: row.component_name,
     paymentMethodId: row.payment_method_id ?? null,
     paymentMethodName: row.payment_method_name ?? "",
+    accountId: row.account_id,
+    accountName: row.account_name ?? "",
     enteredByName: row.entered_by_name,
     createdAt: row.created_at,
     needsReview: Number(row.needs_review) === 1,
@@ -1327,7 +1345,7 @@ async function readExpense(db: BookDb, input: Record<string, unknown>) {
   const category = await db.prepare("SELECT id FROM expense_categories WHERE id = ?").bind(categoryId).first();
   if (!category) throw new InputError("Choose a type of expense.");
   const paymentMethodId = requiredId(input.paymentMethodId, "Choose a payment method.");
-  const method = await db.prepare("SELECT id FROM payment_methods WHERE id = ?").bind(paymentMethodId).first();
+  const method = await db.prepare("SELECT id, name FROM payment_methods WHERE id = ?").bind(paymentMethodId).first<{ id: string; name: string }>();
   if (!method) throw new InputError("Choose a payment method.");
   return {
     categoryId,
@@ -1335,6 +1353,7 @@ async function readExpense(db: BookDb, input: Record<string, unknown>) {
     spentOn: day(input.spentOn, "date"),
     note: noteOf(input.note),
     paymentMethodId,
+    accountId: await accountForMethod(db, method.name, input.accountId),
   };
 }
 
@@ -1385,11 +1404,12 @@ async function readRevenue(db: BookDb, input: Record<string, unknown>) {
   const component = await db.prepare("SELECT id FROM revenue_components WHERE id = ?").bind(componentId).first();
   if (!component) throw new InputError("Choose a revenue component.");
   const paymentMethodId = requiredId(input.paymentMethodId, "Choose Cash or Bank.");
-  const method = await db.prepare("SELECT id FROM payment_methods WHERE id = ?").bind(paymentMethodId).first();
+  const method = await db.prepare("SELECT id, name FROM payment_methods WHERE id = ?").bind(paymentMethodId).first<{ id: string; name: string }>();
   if (!method) throw new InputError("Choose Cash or Bank.");
   return {
     componentId,
     paymentMethodId,
+    accountId: await accountForMethod(db, method.name, input.accountId),
     amountCents: moneyCents(input.amount),
     receivedOn: day(input.receivedOn, "date"),
     note: noteOf(input.note),

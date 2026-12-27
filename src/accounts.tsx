@@ -1,0 +1,76 @@
+import { Icon } from "./components/ui";
+
+export type Account = { id: string; name: string; kind: "cash" | "bank"; openingCents: number; balanceCents: number };
+export type AccountList = { openingOn: string | null; accounts: Account[] };
+
+export const CASH_ACCOUNT = "cash";
+export const MAIN_BANK = "bank";
+const LAST_BANK_KEY = "mypocket-last-bank";
+
+export function banksOf(accounts: Account[]): Account[] {
+  return accounts.filter((account) => account.kind === "bank");
+}
+
+/** Same rule as the server: a payment method named with "cash" is Cash, anything else goes through a bank. */
+export function isCashMethod(name: string): boolean {
+  return name.toLowerCase().includes("cash");
+}
+
+export function lastBank(accounts: Account[]): string {
+  const banks = banksOf(accounts);
+  let saved = "";
+  try {
+    saved = localStorage.getItem(LAST_BANK_KEY) ?? "";
+  } catch {
+    saved = "";
+  }
+  return banks.some((bank) => bank.id === saved) ? saved : (banks[0]?.id ?? MAIN_BANK);
+}
+
+export function rememberBank(id: string): void {
+  try {
+    localStorage.setItem(LAST_BANK_KEY, id);
+  } catch {
+    // Private mode: the next entry just starts on the first bank.
+  }
+}
+
+export function accountName(accounts: Account[], id: string): string {
+  return accounts.find((account) => account.id === id)?.name ?? (id === CASH_ACCOUNT ? "Cash" : "Bank");
+}
+
+export function BankChips({ banks, value, onChange, label }: { banks: Account[]; value: string; onChange: (id: string) => void; label: string }) {
+  return (
+    <div className="site-bank-pick">
+      <span className="site-chip-label">{label}</span>
+      <div className="site-type-chips site-pay-chips" role="group" aria-label={label}>
+        {banks.map((bank) => (
+          <button
+            key={bank.id}
+            type="button"
+            className={value === bank.id ? "on" : undefined}
+            aria-pressed={value === bank.id}
+            title={bank.name}
+            onClick={() => onChange(bank.id)}
+          >
+            <Icon name="bank" />
+            <small>{bank.name}</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AccountSelect({ accounts, value, onChange }: { accounts: Account[]; value: string; onChange: (id: string) => void }) {
+  const options = accounts.length > 0 ? accounts : [{ id: MAIN_BANK, name: "Bank" }, { id: CASH_ACCOUNT, name: "Cash" }];
+  return (
+    <select value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((account) => (
+        <option key={account.id} value={account.id}>
+          {account.name}
+        </option>
+      ))}
+    </select>
+  );
+}

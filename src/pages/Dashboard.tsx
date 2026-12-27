@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { banksOf, type Account } from "../accounts";
 import { api } from "../api";
 import { Banner, Boot, Button, Icon, useTitle } from "../components/ui";
 import { expiryText, useDocumentAlerts } from "../documentAlerts";
@@ -17,6 +18,7 @@ type CashSummary = {
   cashCents: number;
   bankCents: number;
   expensesCents: number;
+  accounts?: Account[];
 };
 
 type OverviewData = {
@@ -62,6 +64,7 @@ export function Dashboard() {
   const owedCents = data.receivables.totalOwedCents;
   const oweCents = data.payables.totalDueCents;
   const expensesCents = data.cash.expensesCents;
+  const banks = banksOf(data.cash.accounts ?? []);
   const bankHeld = Math.max(bankCents, 0);
   const cashHeld = Math.max(cashCents, 0);
   const haveCents = bankHeld + cashHeld + owedCents;
@@ -117,7 +120,15 @@ export function Dashboard() {
             <span><i className="fin-dot in" /> Bank</span>
             <strong className={bankCents < 0 ? "out" : "in"}>{money(bankCents)}</strong>
           </Link>
-          <Link to="/books/cash" className="worth-row">
+          {banks.length > 1
+            ? banks.map((bank) => (
+                <Link key={bank.id} to={`/books/cash?account=${encodeURIComponent(bank.id)}`} className="worth-row worth-sub">
+                  <span>{bank.name}</span>
+                  <strong className={bank.balanceCents < 0 ? "out" : undefined}>{money(bank.balanceCents)}</strong>
+                </Link>
+              ))
+            : null}
+          <Link to="/books/cash?account=cash" className="worth-row">
             <span><i className="fin-dot cash" /> Cash</span>
             <strong className={cashCents < 0 ? "out" : undefined}>{money(cashCents)}</strong>
           </Link>

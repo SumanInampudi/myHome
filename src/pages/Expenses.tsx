@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type RefObject } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { banksOf, BankChips, CASH_ACCOUNT, isCashMethod, lastBank, rememberBank, type Account, type AccountList } from "../accounts";
 import { api, upload, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { categoryIcon } from "../categoryIcon";
@@ -31,35 +32,37 @@ function paymentShort(name: string): string {
   return name;
 }
 
-type Balances = { cashCents: number; bankCents: number };
-
-type Pocket = { balances: Balances; methods: NamedOption[]; previous?: { cents: number; cash: boolean } };
-
-/** Same rule as the Cash page: a payment method named with "cash" spends cash, anything else spends from the bank. */
-function isCashMethod(name: string): boolean {
-  return name.toLowerCase().includes("cash");
-}
+type Pocket = { accounts: Account[]; methods: NamedOption[]; bankId: string; previous?: { cents: number; accountId: string } };
 
 function PocketLine({ pocket, amount, methodId }: { pocket: Pocket; amount: string; methodId: string }) {
-  const { balances, methods, previous } = pocket;
+  const { accounts, methods, bankId, previous } = pocket;
+  const banks = banksOf(accounts);
+  const cashAccount = accounts.find((account) => account.id === CASH_ACCOUNT);
   const method = methods.find((row) => row.id === methodId);
   if (!method) {
+    const bankText =
+      banks.length > 1
+        ? banks.map((bank) => `${bank.name} ${money(bank.balanceCents)}`).join(" · ")
+        : `Bank ${money(banks[0]?.balanceCents ?? 0)}`;
     return (
       <p className="site-funds" data-site-funds>
-        Cash {money(balances.cashCents)} · Bank {money(balances.bankCents)}
+        Cash {money(cashAccount?.balanceCents ?? 0)} · {bankText}
       </p>
     );
   }
   const cash = isCashMethod(method.name);
-  const room = (cash ? balances.cashCents : balances.bankCents) + (previous && previous.cash === cash ? previous.cents : 0);
+  const account = cash ? cashAccount : (banks.find((bank) => bank.id === bankId) ?? banks[0]);
+  if (!account) return null;
+  const where = banks.length > 1 ? account.name : "the bank";
+  const room = account.balanceCents + (previous && previous.accountId === account.id ? previous.cents : 0);
   const paise = amountToPaise(amount);
   let text: string;
   let short = false;
-  if (paise == null) text = cash ? `${money(room)} cash on hand` : `${money(room)} in the bank`;
-  else if (paise <= room) text = cash ? `${money(room - paise)} cash left after this` : `${money(room - paise)} left in the bank after this`;
+  if (paise == null) text = cash ? `${money(room)} cash on hand` : `${money(room)} in ${where}`;
+  else if (paise <= room) text = cash ? `${money(room - paise)} cash left after this` : `${money(room - paise)} left in ${where} after this`;
   else {
     short = true;
-    text = `${money(paise - room)} more than your ${cash ? "cash on hand" : "bank balance"}`;
+    text = `${money(paise - room)} more than your ${cash ? "cash on hand" : banks.length > 1 ? `${account.name} balance` : "bank balance"}`;
   }
   return (
     <p className={short ? "site-funds short" : "site-funds"} aria-live="polite" data-site-funds>
@@ -187,8 +190,10 @@ function SiteExpenseFields({
   detailsOpen,
   onDetailsOpen,
   pocket,
+  onBank,
 }: {
   pocket?: Pocket;
+  onBank?: (id: string) => void;
   date?: string;
   onDate?: (value: string) => void;
   amount: string;
@@ -282,6 +287,9 @@ function SiteExpenseFields({
             </div>
           </div>
         </div>
+        {pocket && onBank && banksOf(pocket.accounts).length > 1 && paymentMethods.some((method) => method.id === paymentMethodId && !isCashMethod(method.name)) ? (
+          <BankChips banks={banksOf(pocket.accounts)} value={pocket.bankId} onChange={onBank} label="Which bank" />
+        ) : null}
         {pocket ? <PocketLine pocket={pocket} amount={amount} methodId={paymentMethodId} /> : null}
         {newPayOpen ? (
           <NewOptionRow
@@ -391,7 +399,7 @@ function SiteExpenseFields({
 export function Expenses() {
   const { data, error, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
   const { data: revenueData } = useLoad(() => api<RevenuePage>("/api/revenues"));
-  const { data: balances, reload: reloadBalances } = useLoad(() => api<Balances>("/api/cash"));
+  const { data: balances, reload: reloadBalances } = useLoad(() => api<AccountList>("/api/accounts"));
   useEffect(() => {
     if (data) void reloadBalances({ silent: true });
   }, [data, reloadBalances]);
@@ -402,6 +410,8 @@ export function Expenses() {
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [bankId, setBankId] = useState("");
+  const [sheetBankId, setSheetBankId] = useState("");
   const [spentOn, setSpentOn] = useState(todayISO);
   const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -511,7 +521,17 @@ export function Expenses() {
   const detail = detailId ? entries.find((entry) => entry.id === detailId) ?? null : null;
   const sheetOpen = sheetMode === "add" || Boolean(detail);
   const editingEntry = sheetMode === "edit" ? detail : null;
-  const pocketBase = balances ? { balances: { cashCents: balances.cashCents, bankCents: balances.bankCents }, methods: data?.paymentMethods ?? [] } : null;
+  const accounts = balances?.accounts ?? [];
+  const multiBank = banksOf(accounts).length > 1;
+  const pocketBase = balances ? { accounts, methods: data?.paymentMethods ?? [] } : null;
+
+  useEffect(() => {
+    if (!balances) return;
+    const banks = banksOf(balances.accounts);
+    if (!banks.some((bank) => bank.id === bankId)) setBankId(lastBank(balances.accounts));
+    if (!banks.some((bank) => bank.id === sheetBankId)) setSheetBankId(lastBank(balances.accounts));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the account list changes
+  }, [balances]);
 
   useEffect(() => {
     setCalendarMonth(spentOn.slice(0, 7));
@@ -662,6 +682,7 @@ export function Expenses() {
     setSheetAmount("");
     setSheetCategoryId("");
     setSheetPaymentMethodId("");
+    setSheetBankId(lastBank(accounts));
     setSheetNote("");
     setSheetFile(null);
     setSheetFileKey((key) => key + 1);
@@ -705,6 +726,7 @@ export function Expenses() {
     setSheetAmount(paiseToInput(entry.amountCents));
     setSheetCategoryId(entry.categoryId);
     setSheetPaymentMethodId(entry.paymentMethodId ?? "");
+    setSheetBankId(banksOf(accounts).some((bank) => bank.id === entry.accountId) ? entry.accountId : lastBank(accounts));
     setSheetNote(entry.note);
     setSheetFile(null);
     setSheetFileKey((key) => key + 1);
@@ -777,6 +799,7 @@ export function Expenses() {
     amount: string;
     categoryId: string;
     paymentMethodId: string;
+    bankId: string;
     note: string;
     file: File | null;
     spentOn: string;
@@ -805,8 +828,10 @@ export function Expenses() {
         note: options.note,
         categoryId: options.categoryId,
         paymentMethodId: options.paymentMethodId,
+        accountId: options.bankId,
       }),
     });
+    if (entry.accountId !== CASH_ACCOUNT) rememberBank(entry.accountId);
     let receiptNote = "";
     if (options.file) {
       try {
@@ -830,6 +855,7 @@ export function Expenses() {
         amount,
         categoryId,
         paymentMethodId,
+        bankId,
         note,
         file,
         spentOn,
@@ -863,6 +889,7 @@ export function Expenses() {
         amount: sheetAmount,
         categoryId: sheetCategoryId,
         paymentMethodId: sheetPaymentMethodId,
+        bankId: sheetBankId,
         note: sheetNote,
         file: sheetFile,
         spentOn: sheetSpentOn,
@@ -1017,7 +1044,8 @@ export function Expenses() {
             newPayRef={newPayRef}
             detailsOpen={detailsOpen}
             onDetailsOpen={setDetailsOpen}
-            pocket={pocketBase ?? undefined}
+            pocket={pocketBase ? { ...pocketBase, bankId } : undefined}
+            onBank={setBankId}
           />
           {formError ? <p className="site-alert">{formError}</p> : null}
           {saved ? (
@@ -1227,9 +1255,10 @@ export function Expenses() {
               onDetailsOpen={setSheetDetailsOpen}
               pocket={
                 pocketBase
-                  ? { ...pocketBase, previous: editingEntry ? { cents: editingEntry.amountCents, cash: isCashMethod(editingEntry.paymentMethodName ?? "") } : undefined }
+                  ? { ...pocketBase, bankId: sheetBankId, previous: editingEntry ? { cents: editingEntry.amountCents, accountId: editingEntry.accountId } : undefined }
                   : undefined
               }
+              onBank={setSheetBankId}
             />
             {sheetError ? <p className="site-alert">{sheetError}</p> : null}
             <SheetActions
@@ -1260,7 +1289,7 @@ export function Expenses() {
             <DetailList
               rows={[
                 { label: "Type", value: <CategoryLabel name={detail.categoryName} /> },
-                { label: "Payment", value: detail.paymentMethodName || "—" },
+                { label: "Payment", value: [detail.paymentMethodName || "—", multiBank && detail.accountId !== CASH_ACCOUNT ? detail.accountName : ""].filter(Boolean).join(" · ") },
                 { label: "Date", value: formatDateLong(detail.spentOn) },
                 { label: "Note", value: detail.note || "—" },
                 { label: "Entered by", value: detail.enteredByName },

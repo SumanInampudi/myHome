@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
+import { accountName, AccountSelect, MAIN_BANK, type Account, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
@@ -12,7 +13,7 @@ type Payment = {
   paidOn: string;
   amountCents: number;
   interestCents: number;
-  paidFrom: "bank" | "cash";
+  paidFrom: string;
   note: string;
 };
 
@@ -23,7 +24,7 @@ type Payable = {
   dueOn: string | null;
   amountCents: number;
   interestRateMonthly: number;
-  receivedAs: "bank" | "cash";
+  receivedAs: string;
   paidCents: number;
   remainingCents: number;
   accruedCents: number;
@@ -60,6 +61,8 @@ function accruedOn(entry: Payable, asOf: string): number {
 
 export function Payables() {
   const { data, error, loading, reload } = useLoad(() => api<PayablePage>("/api/payables"));
+  const { data: accountList } = useLoad(() => api<AccountList>("/api/accounts"));
+  const accounts: Account[] = accountList?.accounts ?? [];
   const [filter, setFilter] = useState<"open" | "settled" | "all">("open");
   const [sheet, setSheet] = useState<"form" | "pay" | null>(null);
   const [editing, setEditing] = useState<Payable | null>(null);
@@ -67,7 +70,7 @@ export function Payables() {
   const [borrowedOn, setBorrowedOn] = useState(todayISO);
   const [dueOn, setDueOn] = useState("");
   const [amount, setAmount] = useState("");
-  const [receivedAs, setReceivedAs] = useState<"bank" | "cash">("bank");
+  const [receivedAs, setReceivedAs] = useState(MAIN_BANK);
   const [hasInterest, setHasInterest] = useState(false);
   const [interestRate, setInterestRate] = useState("");
   const [note, setNote] = useState("");
@@ -75,7 +78,7 @@ export function Payables() {
   const [paidOn, setPaidOn] = useState(todayISO);
   const [payAmount, setPayAmount] = useState("");
   const [payInterest, setPayInterest] = useState("");
-  const [paidFrom, setPaidFrom] = useState<"bank" | "cash">("bank");
+  const [paidFrom, setPaidFrom] = useState(MAIN_BANK);
   const [payNote, setPayNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
@@ -143,7 +146,7 @@ export function Payables() {
     setPaidOn(asOf);
     setPayAmount(paiseToInput(entry.remainingCents));
     setPayInterest(interest > 0 ? paiseToInput(interest) : "");
-    setPaidFrom("bank");
+    setPaidFrom(MAIN_BANK);
     setPayNote("");
     setFormError("");
     setSheet("pay");
@@ -248,7 +251,7 @@ export function Payables() {
                 <PeekRow
                   key={entry.id}
                   title={entry.personName}
-                  meta={`${formatDateShort(entry.borrowedOn)} · ${entry.receivedAs === "cash" ? "Cash" : "Bank"}${entry.settled ? " · Settled" : ""}${entry.locked ? " · Locked" : ""}`}
+                  meta={`${formatDateShort(entry.borrowedOn)} · ${accountName(accounts, entry.receivedAs)}${entry.settled ? " · Settled" : ""}${entry.locked ? " · Locked" : ""}`}
                   value={money(entry.settled ? entry.amountCents : entry.dueCents)}
                   onOpen={() => setDetailId(entry.id)}
                 />
@@ -266,7 +269,7 @@ export function Payables() {
                 { label: "Borrowed", value: money(detail.amountCents) },
                 { label: "Still to pay", value: money(detail.settled ? 0 : detail.dueCents) },
                 { label: "Borrowed on", value: formatDateShort(detail.borrowedOn) },
-                { label: "Received as", value: detail.receivedAs === "cash" ? "Cash" : "Bank" },
+                { label: "Received as", value: accountName(accounts, detail.receivedAs) },
                 { label: "Due", value: detail.dueOn ? formatDateShort(detail.dueOn) : "—" },
                 { label: "Interest", value: detail.interestRateMonthly > 0 ? `${detail.interestRateMonthly}₹ per ₹100 a month · so far ${money(detail.accruedCents)}` : "None" },
                 { label: "Note", value: detail.note || "—" },
@@ -278,7 +281,7 @@ export function Payables() {
                 {detail.payments.map((payment) => (
                   <li key={payment.id}>
                     <span className="receivable-pay-date">
-                      <Icon name="check" /> {formatDateShort(payment.paidOn)} · {payment.paidFrom === "cash" ? "Cash" : "Bank"}
+                      <Icon name="check" /> {formatDateShort(payment.paidOn)} · {accountName(accounts, payment.paidFrom)}
                     </span>
                     <b className="out">
                       {money(payment.amountCents)}
@@ -337,10 +340,7 @@ export function Payables() {
             <RupeeInput required value={amount} onChange={setAmount} />
           </Field>
           <Field label="Received as">
-            <select value={receivedAs} onChange={(event) => setReceivedAs(event.target.value === "cash" ? "cash" : "bank")}>
-              <option value="bank">Bank</option>
-              <option value="cash">Cash</option>
-            </select>
+            <AccountSelect accounts={accounts} value={receivedAs} onChange={setReceivedAs} />
           </Field>
           <Field label="Borrowed on">
             <IndianDateInput label="Borrowed on" required value={borrowedOn} onChange={setBorrowedOn} />
@@ -375,10 +375,7 @@ export function Payables() {
             <RupeeInput value={payInterest} onChange={setPayInterest} placeholder="0" />
           </Field>
           <Field label="Paid from">
-            <select value={paidFrom} onChange={(event) => setPaidFrom(event.target.value === "cash" ? "cash" : "bank")}>
-              <option value="bank">Bank</option>
-              <option value="cash">Cash</option>
-            </select>
+            <AccountSelect accounts={accounts} value={paidFrom} onChange={setPaidFrom} />
           </Field>
           <Field label="Paid on">
             <IndianDateInput

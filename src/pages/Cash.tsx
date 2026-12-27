@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { accountName, AccountSelect, banksOf, CASH_ACCOUNT, MAIN_BANK, type Account } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
@@ -11,7 +12,8 @@ import { useLoad } from "../useLoad";
 type Movement = {
   id: string;
   movedOn: string;
-  kind: "withdraw" | "deposit";
+  fromAccount: string;
+  toAccount: string;
   amountCents: number;
   note: string;
   locked: boolean;
@@ -19,9 +21,10 @@ type Movement = {
 
 type CashActivity = {
   id: string;
-  kind: "withdraw" | "deposit" | "expense" | "revenue" | "borrowed" | "repaid";
+  kind: "move" | "expense" | "revenue" | "borrowed" | "repaid" | "received";
   on: string;
   amountCents: number;
+  inflow: boolean;
   title: string;
   note: string;
   locked: boolean;
@@ -30,66 +33,79 @@ type CashActivity = {
 type CashPage = {
   today: string;
   opening: { openingOn: string; bankCents: number; cashCents: number } | null;
+  accounts: Account[];
+  account: string;
   cashCents: number;
   bankCents: number;
-  cashSpentCents: number;
-  withdrawnCents: number;
-  depositedCents: number;
   entries: Movement[];
   activity: CashActivity[];
 };
 
-const cashIn = new Set<CashActivity["kind"]>(["withdraw", "revenue", "borrowed"]);
+type AccountDraft = { key: string; id?: string; name: string; opening: string; kind: Account["kind"]; fixed: boolean };
 
 function activityHref(row: CashActivity): string | null {
   if (row.kind === "expense") return entryHref("expense", row.id);
   if (row.kind === "revenue") return entryHref("revenue", row.id);
   if (row.kind === "borrowed" || row.kind === "repaid") return "/books/payables";
+  if (row.kind === "received") return "/books/receivables";
   return null;
 }
 
 function activityLabel(row: CashActivity): string {
-  if (row.kind === "expense") return "Cash expense";
-  if (row.kind === "revenue") return "Cash received";
-  if (row.kind === "borrowed") return "Borrowed as cash";
-  if (row.kind === "repaid") return "Paid from cash";
-  return row.kind === "withdraw" ? "Bank → cash" : "Cash → bank";
+  if (row.kind === "expense") return "Expense";
+  if (row.kind === "revenue") return "Income";
+  if (row.kind === "borrowed") return "Borrowed";
+  if (row.kind === "repaid") return "Loan repayment";
+  if (row.kind === "received") return "Repayment received";
+  return "Transfer";
 }
 
 export function Cash() {
-  const { data, error, loading, reload } = useLoad(() => api<CashPage>("/api/cash"));
-  const [sheet, setSheet] = useState<"move" | "opening" | null>(null);
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("account") ?? "";
+  const { data, error, loading, reload } = useLoad(
+    () => api<CashPage>(requested ? `/api/cash?account=${encodeURIComponent(requested)}` : "/api/cash"),
+    requested,
+  );
+  const [sheet, setSheet] = useState<"move" | "accounts" | null>(null);
   const [editing, setEditing] = useState<Movement | null>(null);
-  const [kind, setKind] = useState<"withdraw" | "deposit">("withdraw");
+  const [fromAccount, setFromAccount] = useState(MAIN_BANK);
+  const [toAccount, setToAccount] = useState(CASH_ACCOUNT);
   const [movedOn, setMovedOn] = useState(todayISO);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [openingOn, setOpeningOn] = useState(todayISO);
-  const [openingBank, setOpeningBank] = useState("");
-  const [openingCash, setOpeningCash] = useState("");
+  const [drafts, setDrafts] = useState<AccountDraft[]>([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [detailKey, setDetailKey] = useState<string | null>(null);
-  useTitle("Cash · My Pocket");
-  const activity =
-    data?.activity ??
-    (data?.entries ?? []).map((entry) => ({
-      id: entry.id,
-      kind: entry.kind,
-      on: entry.movedOn,
-      amountCents: entry.amountCents,
-      title: entry.kind === "withdraw" ? "Withdrawn" : "Deposited to bank",
-      note: entry.note,
-      locked: entry.locked,
-    }));
-  const detail = activity.find((row) => `${row.kind}-${row.id}` === detailKey) ?? null;
-  const detailMove = detail && (detail.kind === "withdraw" || detail.kind === "deposit")
-    ? data?.entries.find((entry) => entry.id === detail.id) ?? null
-    : null;
+  useTitle("Cash & bank · My Pocket");
 
-  function beginMove(next: "withdraw" | "deposit", entry?: Movement) {
+  const accounts = data?.accounts ?? [];
+  const selected = accounts.find((account) => account.id === data?.account) ?? null;
+  const totalCents = accounts.reduce((sum, account) => sum + account.balanceCents, 0);
+  const activity = data?.activity ?? [];
+  const detail = activity.find((row) => `${row.kind}-${row.id}` === detailKey) ?? null;
+  const detailMove = detail?.kind === "move" ? (data?.entries.find((entry) => entry.id === detail.id) ?? null) : null;
+
+  function selectAccount(id: string) {
+    setDetailKey(null);
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set("account", id);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  function beginMove(entry?: Movement) {
+    const current = data?.account ?? CASH_ACCOUNT;
+    const firstBank = banksOf(accounts)[0]?.id ?? MAIN_BANK;
     setEditing(entry ?? null);
-    setKind(entry?.kind ?? next);
+    setFromAccount(entry?.fromAccount ?? (current === CASH_ACCOUNT ? firstBank : current));
+    setToAccount(entry?.toAccount ?? CASH_ACCOUNT);
     setMovedOn(entry?.movedOn ?? todayISO());
     setAmount(entry ? paiseToInput(entry.amountCents) : "");
     setNote(entry?.note ?? "");
@@ -97,57 +113,73 @@ export function Cash() {
     setSheet("move");
   }
 
-  function beginOpening() {
+  function beginAccounts() {
     setOpeningOn(data?.opening?.openingOn ?? todayISO());
-    setOpeningBank(data?.opening ? paiseToInput(data.opening.bankCents) : "");
-    setOpeningCash(data?.opening ? paiseToInput(data.opening.cashCents) : "");
+    setDrafts(
+      accounts.map((account) => ({
+        key: account.id,
+        id: account.id,
+        name: account.name,
+        opening: account.openingCents ? paiseToInput(account.openingCents) : "",
+        kind: account.kind,
+        fixed: account.id === CASH_ACCOUNT || account.id === MAIN_BANK,
+      })),
+    );
     setFormError("");
-    setSheet("opening");
+    setSheet("accounts");
+  }
+
+  function changeDraft(key: string, patch: Partial<AccountDraft>) {
+    setDrafts((list) => list.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
   }
 
   async function saveMove(event: FormEvent) {
     event.preventDefault();
+    if (fromAccount === toAccount) {
+      setFormError("Choose two different accounts.");
+      return;
+    }
     setSaving(true);
     setFormError("");
     try {
       await api(editing ? `/api/cash/movements/${editing.id}` : "/api/cash/movements", {
         method: editing ? "PATCH" : "POST",
-        body: JSON.stringify({ kind, movedOn, amount, note }),
+        body: JSON.stringify({ fromAccount, toAccount, movedOn, amount, note }),
       });
       setSheet(null);
       await reload();
     } catch (err) {
-      setFormError(errorMessage(err, "Could not save that cash entry."));
+      setFormError(errorMessage(err, "Could not save that transfer."));
     } finally {
       setSaving(false);
     }
   }
 
-  async function saveOpening(event: FormEvent) {
+  async function saveAccounts(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     setFormError("");
     try {
-      await api("/api/cash/opening", {
+      await api("/api/accounts", {
         method: "PUT",
-        body: JSON.stringify({ openingOn, bank: openingBank, cash: openingCash }),
+        body: JSON.stringify({ openingOn, accounts: drafts.map((draft) => ({ id: draft.id, name: draft.name, opening: draft.opening })) }),
       });
       setSheet(null);
       await reload();
     } catch (err) {
-      setFormError(errorMessage(err, "Could not save the opening balances."));
+      setFormError(errorMessage(err, "Could not save the accounts."));
     } finally {
       setSaving(false);
     }
   }
 
   async function lockMove(entry: Movement) {
-    if (!(await askConfirm({ title: "Lock cash entry", message: "Lock this cash entry? It cannot be changed after that.", confirmLabel: "Lock entry", danger: true }))) return;
+    if (!(await askConfirm({ title: "Lock transfer", message: "Lock this transfer? It cannot be changed after that.", confirmLabel: "Lock transfer", danger: true }))) return;
     try {
       await api(`/api/cash/movements/${entry.id}/lock`, { method: "POST", body: "{}" });
       await reload();
     } catch (err) {
-      window.alert(errorMessage(err, "Could not lock that cash entry."));
+      window.alert(errorMessage(err, "Could not lock that transfer."));
     }
   }
 
@@ -155,15 +187,15 @@ export function Cash() {
     <div className="page">
       <PageHeader
         back="/books"
-        title="Cash"
-        lede="Withdrawals add to cash in hand. Cash expenses, and cash put back in the bank, reduce it. Bank and cash together stay the same until the cash is spent."
+        title="Cash & bank"
+        lede="What each account holds from your opening date. Moving money between your own accounts doesn't change the total."
         action={
           <div className="cash-head-actions">
-            <Button onClick={beginOpening} aria-label="Set opening balances" title="Set opening balances">
+            <Button onClick={beginAccounts} disabled={!data} aria-label="Accounts and opening balances" title="Accounts and opening balances">
               <Icon name="bank" />
             </Button>
-            <Button tone="primary" className="icon-only-btn" onClick={() => beginMove("withdraw")} aria-label="Withdraw cash" title="Withdraw cash">
-              <Icon name="cash" />
+            <Button tone="primary" className="icon-only-btn" onClick={() => beginMove()} disabled={!data} aria-label="Move money" title="Move money">
+              <Icon name="transfer" />
             </Button>
           </div>
         }
@@ -179,39 +211,36 @@ export function Cash() {
 
       {data ? (
         <>
-          <section className="receivable-stats" aria-label="Cash summary">
-            <div className="receivable-stat accent-repaid">
-              <span className="receivable-stat-label"><Icon name="cash" /> Cash in hand</span>
-              <strong className={data.cashCents < 0 ? "out" : "in"}>{money(data.cashCents)}</strong>
-            </div>
-            <div className="receivable-stat accent-lent">
-              <span className="receivable-stat-label"><Icon name="bank" /> Bank</span>
-              <strong>{money(data.bankCents)}</strong>
-            </div>
-            <div className="receivable-stat accent-owed">
-              <span className="receivable-stat-label"><Icon name="history" /> Cash spent</span>
-              <strong className="out">{money(data.cashSpentCents)}</strong>
-            </div>
+          <section className="account-cards" aria-label="Accounts">
+            {accounts.map((account) => (
+              <button
+                key={account.id}
+                type="button"
+                className={account.id === data.account ? "account-card on" : "account-card"}
+                aria-pressed={account.id === data.account}
+                onClick={() => selectAccount(account.id)}
+              >
+                <span>
+                  <Icon name={account.kind === "cash" ? "cash" : "bank"} /> {account.name}
+                </span>
+                <strong className={account.balanceCents < 0 ? "out" : undefined}>{money(account.balanceCents)}</strong>
+              </button>
+            ))}
           </section>
+          <p className="account-total">
+            Total <b className={totalCents < 0 ? "out" : undefined}>{money(totalCents)}</b>
+          </p>
 
           {!data.opening ? (
-            <p className="quiet">Set opening bank and cash balances so these figures start from what you actually hold.</p>
-          ) : (
+            <p className="quiet">Set opening balances with the bank button above, so these figures start from what you actually hold.</p>
+          ) : selected ? (
             <p className="quiet">
-              Opening on {formatDateShort(data.opening.openingOn)}: bank {money(data.opening.bankCents)}, cash {money(data.opening.cashCents)}.
-              Withdrawn {money(data.withdrawnCents)}
-              {data.depositedCents > 0 ? ` · deposited back ${money(data.depositedCents)}` : ""}.
+              {selected.name} opened with {money(selected.openingCents)} on {formatDateShort(data.opening.openingOn)}.
             </p>
-          )}
-
-          <div className="cash-actions">
-            <Button onClick={() => beginMove("deposit")}>
-              <Icon name="bank" /> Deposit cash to bank
-            </Button>
-          </div>
+          ) : null}
 
           {activity.length === 0 ? (
-            <p className="empty">No cash activity yet. Record a withdrawal, then spend it with payment Cash.</p>
+            <p className="empty">No activity in {selected?.name ?? "this account"} yet.</p>
           ) : (
             <PeekList>
               {activity.map((row) => (
@@ -219,7 +248,7 @@ export function Cash() {
                   key={`${row.kind}-${row.id}`}
                   title={row.title}
                   meta={`${formatDateShort(row.on)}${row.note ? ` · ${row.note}` : ""}${row.locked ? " · Locked" : ""}`}
-                  value={`${cashIn.has(row.kind) ? "+" : "−"}${money(row.amountCents)}`}
+                  value={`${row.inflow ? "+" : "−"}${money(row.amountCents)}`}
                   onOpen={() => setDetailKey(`${row.kind}-${row.id}`)}
                 />
               ))}
@@ -228,14 +257,20 @@ export function Cash() {
         </>
       ) : null}
 
-      <BottomSheet open={Boolean(detail)} title={detail?.title ?? "Cash"} dialog onClose={() => setDetailKey(null)}>
+      <BottomSheet open={Boolean(detail)} title={detail?.title ?? "Activity"} dialog onClose={() => setDetailKey(null)}>
         {detail ? (
           <div className="detail-sheet">
             <DetailList
               rows={[
-                { label: "Amount", value: `${cashIn.has(detail.kind) ? "+" : "−"}${money(detail.amountCents)}` },
+                { label: "Amount", value: `${detail.inflow ? "+" : "−"}${money(detail.amountCents)}` },
                 { label: "Date", value: formatDateShort(detail.on) },
-                { label: "Cash", value: activityLabel(detail) },
+                { label: "Kind", value: activityLabel(detail) },
+                ...(detailMove
+                  ? [
+                      { label: "From", value: accountName(accounts, detailMove.fromAccount) },
+                      { label: "To", value: accountName(accounts, detailMove.toAccount) },
+                    ]
+                  : []),
                 { label: "Note", value: detail.note || "—" },
                 ...(detailMove ? [{ label: "Lock", value: detailMove.locked ? "Locked" : "Open" }] : []),
                 ...(activityHref(detail)
@@ -259,7 +294,7 @@ export function Cash() {
                   title="Edit"
                   onClick={() => {
                     setDetailKey(null);
-                    beginMove(detailMove.kind, detailMove);
+                    beginMove(detailMove);
                   }}
                 >
                   <Icon name="pencil" />
@@ -273,13 +308,29 @@ export function Cash() {
         ) : null}
       </BottomSheet>
 
-      <BottomSheet
-        open={sheet === "move"}
-        title={editing ? "Edit cash entry" : kind === "withdraw" ? "Withdraw cash" : "Deposit cash to bank"}
-        onClose={() => setSheet(null)}
-      >
+      <BottomSheet open={sheet === "move"} title={editing ? "Edit transfer" : "Move money"} onClose={() => setSheet(null)}>
         <form className="stack" onSubmit={(event) => void saveMove(event)}>
           {formError ? <Banner tone="error">{formError}</Banner> : null}
+          <div className="move-accounts">
+            <Field label="From">
+              <AccountSelect accounts={accounts} value={fromAccount} onChange={setFromAccount} />
+            </Field>
+            <button
+              type="button"
+              className="icon-btn move-swap"
+              aria-label="Swap from and to"
+              title="Swap"
+              onClick={() => {
+                setFromAccount(toAccount);
+                setToAccount(fromAccount);
+              }}
+            >
+              <Icon name="transfer" />
+            </button>
+            <Field label="To">
+              <AccountSelect accounts={accounts} value={toAccount} onChange={setToAccount} />
+            </Field>
+          </div>
           <Field label="Amount (₹)">
             <RupeeInput required value={amount} onChange={setAmount} />
           </Field>
@@ -287,26 +338,65 @@ export function Cash() {
             <IndianDateInput label="Date" required value={movedOn} onChange={setMovedOn} />
           </Field>
           <Field label="Note (optional)">
-            <input maxLength={240} value={note} onChange={(event) => setNote(event.target.value)} placeholder="ATM, branch…" />
+            <input maxLength={240} value={note} onChange={(event) => setNote(event.target.value)} placeholder="ATM, NEFT, UPI…" />
           </Field>
           <SheetActions saving={saving} onCancel={() => setSheet(null)} actionLabel="Save" actionIcon="check" />
         </form>
       </BottomSheet>
 
-      <BottomSheet open={sheet === "opening"} title="Opening balances" onClose={() => setSheet(null)}>
-        <form className="stack" onSubmit={(event) => void saveOpening(event)}>
+      <BottomSheet open={sheet === "accounts"} title="Accounts" onClose={() => setSheet(null)}>
+        <form className="stack" onSubmit={(event) => void saveAccounts(event)}>
           {formError ? <Banner tone="error">{formError}</Banner> : null}
-          <p className="quiet">Enter what you held at the start of this date. Later income, spending, loans, and cash movements are applied from this date onward.</p>
+          <p className="quiet">Name each bank account and enter what every account held at the start of the date below. Later entries are counted from that date.</p>
           <Field label="As of">
             <IndianDateInput label="As of" required value={openingOn} onChange={setOpeningOn} />
           </Field>
-          <Field label="Bank (₹)">
-            <RupeeInput value={openingBank} onChange={setOpeningBank} placeholder="0" />
-          </Field>
-          <Field label="Cash (₹)">
-            <RupeeInput value={openingCash} onChange={setOpeningCash} placeholder="0" />
-          </Field>
-          <SheetActions saving={saving} onCancel={() => setSheet(null)} actionLabel="Save balances" actionIcon="check" />
+          <div className="account-drafts">
+            {drafts.map((draft) => (
+              <div key={draft.key} className="account-draft">
+                <label>
+                  <span>{draft.kind === "cash" ? "Cash" : "Bank name"}</span>
+                  {draft.kind === "cash" ? (
+                    <input value={draft.name} readOnly aria-label="Cash" />
+                  ) : (
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={40}
+                      placeholder="e.g. HDFC"
+                      value={draft.name}
+                      onChange={(event) => changeDraft(draft.key, { name: event.target.value })}
+                    />
+                  )}
+                </label>
+                <label>
+                  <span>Opening ₹</span>
+                  <RupeeInput value={draft.opening} onChange={(value) => changeDraft(draft.key, { opening: value })} placeholder="0" />
+                </label>
+                {draft.fixed ? (
+                  <span className="account-draft-gap" aria-hidden="true" />
+                ) : (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Remove ${draft.name || "this account"}`}
+                    title="Remove"
+                    onClick={() => setDrafts((list) => list.filter((item) => item.key !== draft.key))}
+                  >
+                    <Icon name="x" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          <Button
+            onClick={() =>
+              setDrafts((list) => [...list, { key: `new-${Date.now()}`, name: "", opening: "", kind: "bank", fixed: false }])
+            }
+          >
+            <Icon name="plus" /> Add bank account
+          </Button>
+          <SheetActions saving={saving} onCancel={() => setSheet(null)} actionLabel="Save accounts" actionIcon="check" />
         </form>
       </BottomSheet>
     </div>

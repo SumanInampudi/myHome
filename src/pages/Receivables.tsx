@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
+import { AccountSelect, MAIN_BANK, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { PeekList, PeekRow } from "../components/PeekList";
@@ -100,6 +101,8 @@ export function Receivables() {
   const [payAmount, setPayAmount] = useState("");
   const [payInterest, setPayInterest] = useState("");
   const [payNote, setPayNote] = useState("");
+  const [payInto, setPayInto] = useState(MAIN_BANK);
+  const { data: accountList } = useLoad(() => api<AccountList>("/api/accounts"));
   const [paySaving, setPaySaving] = useState(false);
   const [payError, setPayError] = useState("");
 
@@ -154,6 +157,7 @@ export function Receivables() {
     setPayAmount(paiseToInput(entry.remainingCents));
     setPayInterest(accrued.accruedCents > 0 ? paiseToInput(accrued.accruedCents) : "");
     setPayNote("");
+    setPayInto(MAIN_BANK);
     setPayError("");
   }
 
@@ -208,7 +212,7 @@ export function Receivables() {
     try {
       await api(`/api/receivables/${paying.id}/payments`, {
         method: "POST",
-        body: JSON.stringify({ paidOn, amount: payAmount, interest: payInterest, note: payNote }),
+        body: JSON.stringify({ paidOn, amount: payAmount, interest: payInterest, note: payNote, accountId: payInto }),
       });
       setPaying(null);
       await reload();
@@ -501,6 +505,9 @@ export function Receivables() {
             <RupeeInput value={payInterest} onChange={setPayInterest} placeholder="0" />
           </Field>
           <p className="quiet">Interest received is automatically added to Revenue as “Interest on owed amount”.</p>
+          <Field label="Received into">
+            <AccountSelect accounts={accountList?.accounts ?? []} value={payInto} onChange={setPayInto} />
+          </Field>
           <Field label="Received on">
             <IndianDateInput required value={paidOn} onChange={onPaidOnChange} />
           </Field>

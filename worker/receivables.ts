@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { CASH_ACCOUNT, MAIN_BANK, mustAccount } from "./accounts";
 import { InputError } from "./errors";
 import { istToday } from "./reports";
 import type { AppEnv, BookDb } from "./types";
@@ -22,6 +23,7 @@ type PaymentRow = {
   paid_on: string;
   amount_cents: number;
   interest_cents: number;
+  account_id: string;
   note: string;
   created_at: string;
 };
@@ -77,7 +79,8 @@ export function registerReceivables(app: Hono<AppEnv>): void {
          ORDER BY lent_on DESC, created_at DESC`,
       ).all<ReceivableRow>(),
       c.get("db").prepare(
-        `SELECT id, receivable_id, paid_on, amount_cents, COALESCE(interest_cents, 0) AS interest_cents, note, created_at
+        `SELECT id, receivable_id, paid_on, amount_cents, COALESCE(interest_cents, 0) AS interest_cents,
+                COALESCE(account_id, '${MAIN_BANK}') AS account_id, note, created_at
          FROM receivable_payments
          ORDER BY paid_on DESC, created_at DESC`,
       ).all<PaymentRow>(),
@@ -101,6 +104,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
         paidOn: payment.paid_on,
         amountCents: payment.amount_cents,
         interestCents: payment.interest_cents ?? 0,
+        accountId: payment.account_id,
         note: payment.note,
       }));
       const paidCents = payments.reduce((sum, p) => sum + p.amountCents, 0);
@@ -211,15 +215,16 @@ export function registerReceivables(app: Hono<AppEnv>): void {
       throw new InputError("Enter a principal or interest amount.");
     }
     const note = noteOf(body.note);
+    const account = (await mustAccount(c.get("db"), body.accountId, "where the money arrived")).id;
     const user = c.get("user");
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
     await c.get("db").prepare(
-      `INSERT INTO receivable_payments (id, receivable_id, paid_on, amount_cents, interest_cents, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO receivable_payments (id, receivable_id, paid_on, amount_cents, interest_cents, account_id, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, receivableId, paidOn, amount, interest, note, user.id, now)
+      .bind(id, receivableId, paidOn, amount, interest, account, note, user.id, now)
       .run();
 
     if (interest > 0) {
@@ -228,10 +233,10 @@ export function registerReceivables(app: Hono<AppEnv>): void {
         ? `Interest from ${existing.person_name} · ${note}`
         : `Interest from ${existing.person_name}`;
       await c.get("db").prepare(
-        `INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at, payment_method_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pm-bank')`,
+        `INSERT INTO revenues (id, component_id, amount_cents, received_on, note, entered_by, created_at, payment_method_id, account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-        .bind(crypto.randomUUID(), componentId, interest, paidOn, revNote.slice(0, 240), user.id, now)
+        .bind(crypto.randomUUID(), componentId, interest, paidOn, revNote.slice(0, 240), user.id, now, account === CASH_ACCOUNT ? "pm-cash" : "pm-bank", account)
         .run();
     }
 
