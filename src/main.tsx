@@ -5,7 +5,6 @@ import { AuthProvider } from "./auth";
 import { App } from "./App";
 import { ConfirmHost } from "./confirm";
 import { LoadLockProvider } from "./loadLock";
-import { PullRefresh } from "./PullRefresh";
 import { ThemeProvider } from "./theme";
 import "./styles.css";
 
@@ -18,9 +17,7 @@ createRoot(root).render(
       <ThemeProvider>
         <LoadLockProvider>
           <AuthProvider>
-            <PullRefresh>
-              <App />
-            </PullRefresh>
+            <App />
             <ConfirmHost />
           </AuthProvider>
         </LoadLockProvider>
