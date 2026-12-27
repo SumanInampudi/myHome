@@ -20,7 +20,7 @@ type EntryRow = { id: string; on_day: string; amount_cents: number; note: string
 
 type CashActivity = {
   id: string;
-  kind: "move" | "expense" | "revenue" | "borrowed" | "repaid" | "received";
+  kind: "move" | "expense" | "revenue" | "borrowed" | "repaid" | "received" | "lent";
   on: string;
   amountCents: number;
   inflow: boolean;
@@ -38,7 +38,7 @@ async function snapshot(db: BookDb, requested: string | undefined) {
   const names = new Map(accounts.map((account) => [account.id, account.name]));
   const nameOf = (id: string) => names.get(id) ?? "Removed account";
 
-  const [movements, cashSpent, allExpenses, expenses, revenues, borrowed, repaid, received] = await Promise.all([
+  const [movements, cashSpent, allExpenses, expenses, revenues, borrowed, repaid, received, lent] = await Promise.all([
     db.prepare(
       `SELECT id, moved_on, from_account, to_account, amount_cents, note, COALESCE(locked, 0) AS locked, created_at
        FROM cash_movements
@@ -97,6 +97,13 @@ async function snapshot(db: BookDb, requested: string | undefined) {
     )
       .bind(from, accountId)
       .all<EntryRow>(),
+    db.prepare(
+      `SELECT id, lent_on AS on_day, amount_cents, note, created_at, 'Lent to ' || person_name AS title
+       FROM receivables
+       WHERE lent_on >= ? AND lent_from = ?`,
+    )
+      .bind(from, accountId)
+      .all<EntryRow>(),
   ]);
 
   let withdrawnCents = 0;
@@ -150,6 +157,7 @@ async function snapshot(db: BookDb, requested: string | undefined) {
     ...rows(borrowed.results, "borrowed", true),
     ...rows(repaid.results, "repaid", false),
     ...rows(received.results, "received", true),
+    ...rows(lent.results, "lent", false),
   ].sort((a, b) => b.on.localeCompare(a.on) || b.createdAt.localeCompare(a.createdAt));
 
   const cashCents = accounts.filter((account) => account.kind === "cash").reduce((sum, account) => sum + account.balanceCents, 0);

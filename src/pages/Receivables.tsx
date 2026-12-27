@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AccountSelect, MAIN_BANK, type AccountList } from "../accounts";
+import { accountName, AccountSelect, MAIN_BANK, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { PeekList, PeekRow } from "../components/PeekList";
@@ -11,6 +11,7 @@ import { useLoad } from "../useLoad";
 type Repayment = {
   id: string;
   paidOn: string;
+  accountId: string;
   amountCents: number;
   interestCents: number;
   note: string;
@@ -23,6 +24,7 @@ type Receivable = {
   dueOn: string | null;
   amountCents: number;
   interestRateMonthly: number;
+  lentFrom: string | null;
   paidCents: number;
   interestPaidCents: number;
   remainingCents: number;
@@ -93,6 +95,7 @@ export function Receivables() {
   const [hasInterest, setHasInterest] = useState(false);
   const [interestRate, setInterestRate] = useState("");
   const [note, setNote] = useState("");
+  const [lentFrom, setLentFrom] = useState(MAIN_BANK);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
 
@@ -127,6 +130,7 @@ export function Receivables() {
     setHasInterest(false);
     setInterestRate("");
     setNote("");
+    setLentFrom(MAIN_BANK);
     setFormError("");
   }
 
@@ -145,6 +149,7 @@ export function Receivables() {
     setHasInterest(entry.interestRateMonthly > 0);
     setInterestRate(entry.interestRateMonthly > 0 ? String(entry.interestRateMonthly) : "");
     setNote(entry.note);
+    setLentFrom(entry.lentFrom ?? "");
     setFormError("");
     setSheetOpen(true);
   }
@@ -182,6 +187,7 @@ export function Receivables() {
           dueOn,
           amount,
           interestRateMonthly: hasInterest ? interestRate : 0,
+          lentFrom,
           note,
         }),
       });
@@ -343,7 +349,10 @@ export function Receivables() {
                 <strong className={detailEntry.settled ? "in" : "out"}>
                   {detailEntry.settled ? money(detailEntry.amountCents) : money(detailEntry.remainingCents)}
                 </strong>
-                <small>Lent {money(detailEntry.amountCents)}</small>
+                <small>
+                  Lent {money(detailEntry.amountCents)}
+                  {detailEntry.lentFrom ? ` from ${accountName(accountList?.accounts ?? [], detailEntry.lentFrom)}` : ""}
+                </small>
               </div>
             </div>
 
@@ -364,7 +373,7 @@ export function Receivables() {
                   <li key={payment.id}>
                     <span className="receivable-pay-date">
                       <Icon name="check" />
-                      {formatDateShort(payment.paidOn)}
+                      {formatDateShort(payment.paidOn)} · {accountName(accountList?.accounts ?? [], payment.accountId)}
                       {payment.note ? ` · ${payment.note}` : ""}
                     </span>
                     <b className="in">
@@ -435,6 +444,14 @@ export function Receivables() {
           </Field>
           <Field label="Amount (₹)">
             <RupeeInput required value={amount} onChange={setAmount} />
+          </Field>
+          <Field label="Lent from">
+            <AccountSelect
+              accounts={accountList?.accounts ?? []}
+              value={lentFrom}
+              onChange={setLentFrom}
+              noneLabel={editing && lentFrom === "" ? "Not tracked (older entry)" : undefined}
+            />
           </Field>
           <div className="row-two">
             <Field label="Lent on">

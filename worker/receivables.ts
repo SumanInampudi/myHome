@@ -12,6 +12,7 @@ type ReceivableRow = {
   due_on: string | null;
   amount_cents: number;
   interest_rate_monthly: number;
+  lent_from: string | null;
   note: string;
   created_at: string;
   locked: number;
@@ -68,13 +69,19 @@ async function ensureInterestComponent(db: BookDb, now: string): Promise<string>
   return id;
 }
 
+/** Loans recorded before accounts existed have no lent_from, so they stay out of account balances. */
+async function lentFromOf(db: BookDb, raw: unknown): Promise<string | null> {
+  if (raw === undefined || raw === null || raw === "") return null;
+  return (await mustAccount(db, raw, "where the money was lent from")).id;
+}
+
 export function registerReceivables(app: Hono<AppEnv>): void {
   app.get("/api/receivables", async (c) => {
     const [rowsResult, paymentsResult] = await Promise.all([
       c.get("db").prepare(
         `SELECT id, person_name, lent_on, due_on, amount_cents,
                 COALESCE(interest_rate_monthly, 0) AS interest_rate_monthly,
-                note, created_at, COALESCE(locked, 0) AS locked
+                lent_from, note, created_at, COALESCE(locked, 0) AS locked
          FROM receivables
          ORDER BY lent_on DESC, created_at DESC`,
       ).all<ReceivableRow>(),
@@ -124,6 +131,7 @@ export function registerReceivables(app: Hono<AppEnv>): void {
         dueOn: row.due_on,
         amountCents: row.amount_cents,
         interestRateMonthly: Number(row.interest_rate_monthly) || 0,
+        lentFrom: row.lent_from,
         paidCents,
         interestPaidCents,
         remainingCents,
@@ -152,15 +160,16 @@ export function registerReceivables(app: Hono<AppEnv>): void {
     const amount = moneyCents(body.amount);
     const rate = optionalRate(body.interestRateMonthly);
     const note = noteOf(body.note);
+    const lentFrom = await lentFromOf(c.get("db"), body.lentFrom);
     const user = c.get("user");
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
     await c.get("db").prepare(
-      `INSERT INTO receivables (id, person_name, lent_on, due_on, amount_cents, interest_rate_monthly, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO receivables (id, person_name, lent_on, due_on, amount_cents, interest_rate_monthly, lent_from, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, name, lentOn, dueOn, amount, rate, note, user.id, now)
+      .bind(id, name, lentOn, dueOn, amount, rate, lentFrom, note, user.id, now)
       .run();
 
     return c.json({ id }, 201);
@@ -181,13 +190,14 @@ export function registerReceivables(app: Hono<AppEnv>): void {
     const amount = moneyCents(body.amount);
     const rate = optionalRate(body.interestRateMonthly);
     const note = noteOf(body.note);
+    const lentFrom = await lentFromOf(c.get("db"), body.lentFrom);
 
     await c.get("db").prepare(
       `UPDATE receivables
-       SET person_name = ?, lent_on = ?, due_on = ?, amount_cents = ?, interest_rate_monthly = ?, note = ?
+       SET person_name = ?, lent_on = ?, due_on = ?, amount_cents = ?, interest_rate_monthly = ?, lent_from = ?, note = ?
        WHERE id = ?`,
     )
-      .bind(name, lentOn, dueOn, amount, rate, note, id)
+      .bind(name, lentOn, dueOn, amount, rate, lentFrom, note, id)
       .run();
 
     return c.json({ id });

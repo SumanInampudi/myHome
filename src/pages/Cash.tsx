@@ -21,7 +21,7 @@ type Movement = {
 
 type CashActivity = {
   id: string;
-  kind: "move" | "expense" | "revenue" | "borrowed" | "repaid" | "received";
+  kind: "move" | "expense" | "revenue" | "borrowed" | "repaid" | "received" | "lent";
   on: string;
   amountCents: number;
   inflow: boolean;
@@ -47,7 +47,7 @@ function activityHref(row: CashActivity): string | null {
   if (row.kind === "expense") return entryHref("expense", row.id);
   if (row.kind === "revenue") return entryHref("revenue", row.id);
   if (row.kind === "borrowed" || row.kind === "repaid") return "/books/payables";
-  if (row.kind === "received") return "/books/receivables";
+  if (row.kind === "received" || row.kind === "lent") return "/books/receivables";
   return null;
 }
 
@@ -57,6 +57,7 @@ function activityLabel(row: CashActivity): string {
   if (row.kind === "borrowed") return "Borrowed";
   if (row.kind === "repaid") return "Loan repayment";
   if (row.kind === "received") return "Repayment received";
+  if (row.kind === "lent") return "Money lent";
   return "Transfer";
 }
 

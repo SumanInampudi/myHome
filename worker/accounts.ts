@@ -58,6 +58,7 @@ export async function accountBalances(db: BookDb): Promise<{ openingOn: string |
     `SELECT COALESCE(received_as, '${MAIN_BANK}') AS account, SUM(amount_cents) AS total FROM payables WHERE borrowed_on >= ? GROUP BY account`,
     `SELECT COALESCE(paid_from, '${MAIN_BANK}') AS account, -SUM(amount_cents) AS total FROM payable_payments WHERE paid_on >= ? GROUP BY account`,
     `SELECT COALESCE(account_id, '${MAIN_BANK}') AS account, SUM(amount_cents) AS total FROM receivable_payments WHERE paid_on >= ? GROUP BY account`,
+    `SELECT lent_from AS account, -SUM(amount_cents) AS total FROM receivables WHERE lent_on >= ? AND lent_from IS NOT NULL GROUP BY account`,
     `SELECT to_account AS account, SUM(amount_cents) AS total FROM cash_movements WHERE moved_on >= ? GROUP BY account`,
     `SELECT from_account AS account, -SUM(amount_cents) AS total FROM cash_movements WHERE moved_on >= ? GROUP BY account`,
   ];
@@ -100,9 +101,10 @@ async function entriesIn(db: BookDb, id: string): Promise<number> {
             + (SELECT COUNT(*) FROM payables WHERE received_as = ?)
             + (SELECT COUNT(*) FROM payable_payments WHERE paid_from = ?)
             + (SELECT COUNT(*) FROM receivable_payments WHERE account_id = ?)
+            + (SELECT COUNT(*) FROM receivables WHERE lent_from = ?)
             + (SELECT COUNT(*) FROM cash_movements WHERE from_account = ? OR to_account = ?) AS n`,
     )
-    .bind(id, id, id, id, id, id, id)
+    .bind(id, id, id, id, id, id, id, id)
     .first<{ n: number }>();
   return Number(row?.n ?? 0);
 }

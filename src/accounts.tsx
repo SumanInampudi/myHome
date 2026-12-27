@@ -62,10 +62,21 @@ export function BankChips({ banks, value, onChange, label }: { banks: Account[];
   );
 }
 
-export function AccountSelect({ accounts, value, onChange }: { accounts: Account[]; value: string; onChange: (id: string) => void }) {
+export function AccountSelect({
+  accounts,
+  value,
+  onChange,
+  noneLabel,
+}: {
+  accounts: Account[];
+  value: string;
+  onChange: (id: string) => void;
+  noneLabel?: string;
+}) {
   const options = accounts.length > 0 ? accounts : [{ id: MAIN_BANK, name: "Bank" }, { id: CASH_ACCOUNT, name: "Cash" }];
   return (
     <select value={value} onChange={(event) => onChange(event.target.value)}>
+      {noneLabel ? <option value="">{noneLabel}</option> : null}
       {options.map((account) => (
         <option key={account.id} value={account.id}>
           {account.name}

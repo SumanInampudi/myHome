@@ -27,6 +27,7 @@ import payablesSql from "../migrations/0025_payables.sql?raw";
 import payableInterestSql from "../migrations/0026_payable_interest.sql?raw";
 import documentsSql from "../migrations/0027_documents.sql?raw";
 import accountsSql from "../migrations/0028_accounts.sql?raw";
+import lentFromSql from "../migrations/0029_lent_from.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
@@ -126,6 +127,7 @@ function ensureDb(db: BookDb): Promise<void> {
       .then(() => applyScript(db, payableInterestSql))
       .then(() => applyScript(db, documentsSql))
       .then(() => applyScript(db, accountsSql))
+      .then(() => applyScript(db, lentFromSql))
       .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
