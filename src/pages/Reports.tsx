@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { DayTransactions } from "../components/reports/DayTransactions";
 import { ExpenseReports } from "../components/reports/ExpenseReports";
@@ -9,8 +9,9 @@ import { buildTrend, chooseTrendGrain, trendTitle } from "../components/reports/
 import { EmptyLeaf } from "../components/EmptyLeaf";
 import { Banner, Boot, Button, Icon, PageHeader, useTitle } from "../components/ui";
 import { money, monthStartISO, todayISO } from "../format";
-import type { Expense, Revenue } from "../types";
 import { useLoad } from "../useLoad";
+
+type DayTotals = { out: { date: string; amountCents: number }[]; in: { date: string; amountCents: number }[] };
 
 type ReportMenu = "trend" | "expenses" | "revenue" | "today";
 
@@ -54,21 +55,18 @@ export function Reports() {
     );
   }
   const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
-  const expenses = useLoad(() => api<{ entries: Expense[] }>("/api/expenses"));
-  const revenues = useLoad(() => api<{ entries: Revenue[] }>("/api/revenues"));
+  const totals = useLoad(() => {
+    const query = new URLSearchParams();
+    if (range.from) query.set("from", range.from);
+    if (range.to) query.set("to", range.to);
+    const text = query.toString();
+    const suffix = text ? `?${text}` : "";
+    return api<DayTotals>(`/api/day-totals${suffix}`);
+  }, `${range.from ?? ""}-${range.to ?? ""}`);
   useTitle("Reports · My Pocket");
 
-  const outDated = useMemo(() => {
-    return (expenses.data?.entries ?? [])
-      .filter((entry) => (!range.from || entry.spentOn >= range.from) && (!range.to || entry.spentOn <= range.to))
-      .map((entry) => ({ date: entry.spentOn, amountCents: entry.amountCents }));
-  }, [expenses.data?.entries, range.from, range.to]);
-
-  const inDated = useMemo(() => {
-    return (revenues.data?.entries ?? [])
-      .filter((entry) => (!range.from || entry.receivedOn >= range.from) && (!range.to || entry.receivedOn <= range.to))
-      .map((entry) => ({ date: entry.receivedOn, amountCents: entry.amountCents }));
-  }, [revenues.data?.entries, range.from, range.to]);
+  const outDated = totals.data?.out ?? [];
+  const inDated = totals.data?.in ?? [];
 
   const grain = useMemo(
     () => chooseTrendGrain(period, [...outDated, ...inDated].map((row) => row.date), range.from, range.to),
@@ -93,17 +91,24 @@ export function Reports() {
 
   const peak = Math.max(...chart.flatMap((row) => [row.revenueCents, row.expensesCents]), 1);
   const copy = trendTitle(grain);
-  const loading = (expenses.loading && !expenses.data) || (revenues.loading && !revenues.data);
-  const error = expenses.error || revenues.error;
+  const loading = totals.loading && !totals.data;
+  const error = totals.error;
 
   function reload() {
-    void expenses.reload();
-    void revenues.reload();
+    void totals.reload();
   }
 
   return (
     <div className="page reports-story">
-      <PageHeader title="Reports" lede={MENU_LEDE[menu]} />
+      <PageHeader
+        title="Reports"
+        lede={MENU_LEDE[menu]}
+        action={
+          <Link className="title-chip" to="/books/statement" title="Monthly and yearly statement">
+            <Icon name="pdf" /> Statement
+          </Link>
+        }
+      />
 
       <div className="report-menu" role="tablist" aria-label="Report views">
         <Button pressed={menu === "trend"} onClick={() => selectMenu("trend")}>

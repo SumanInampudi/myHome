@@ -197,20 +197,26 @@ export function Funds() {
       {loading && !data ? <p className="empty">Loading investments…</p> : null}
       {data && funds.length === 0 ? <p className="empty">No investments yet.</p> : null}
       {funds.length > 0 ? (
-        <PeekList>
-          {funds.map((fund) => (
-            <PeekRow
-              key={fund.id}
-              title={fund.name}
-              meta={`${fund.entries.filter((entry) => entry.kind === "buy").length} purchases`}
-              value={money(fund.investedCents)}
-              onOpen={() => {
-                setFundId(fund.id);
-                setEntryId(null);
-              }}
-            />
-          ))}
-        </PeekList>
+        <div className="fund-cards">
+          {funds.map((fund) => {
+            const purchases = fund.entries.filter((entry) => entry.kind === "buy").length;
+            return (
+              <button
+                key={fund.id}
+                type="button"
+                className="fund-card"
+                onClick={() => {
+                  setFundId(fund.id);
+                  setEntryId(null);
+                }}
+              >
+                <span>{fund.name}</span>
+                <strong>{money(fund.investedCents)}</strong>
+                <small>{purchases === 1 ? "1 purchase" : `${purchases} purchases`}</small>
+              </button>
+            );
+          })}
+        </div>
       ) : null}
 
       <BottomSheet open={Boolean(openFund) && !entryId && !sheet} title={openFund?.name ?? "Fund"} dialog onClose={() => setFundId(null)}>

@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { api } from "./api";
 
 export type DocumentAlert = { id: string; title: string; expiresOn: string; daysLeft: number };
 type Alerts = { count: number; items: DocumentAlert[] };
 
 const CHANGED = "evleaf:documents-changed";
+const EMPTY: Alerts = { count: 0, items: [] };
+
+let cached: Alerts | null = null;
+let pending: Promise<Alerts> | null = null;
 
 export function documentsChanged() {
+  cached = null;
+  pending = null;
   window.dispatchEvent(new Event(CHANGED));
 }
 
@@ -18,9 +23,25 @@ export function expiryText(daysLeft: number): string {
   return `Expires in ${daysLeft} days`;
 }
 
+function loadAlerts(): Promise<Alerts> {
+  if (cached) return Promise.resolve(cached);
+  if (!pending) {
+    pending = api<Alerts>("/api/documents/alerts")
+      .then((result) => {
+        cached = result;
+        pending = null;
+        return result;
+      })
+      .catch((error) => {
+        pending = null;
+        throw error;
+      });
+  }
+  return pending;
+}
+
 export function useDocumentAlerts(): Alerts {
-  const { pathname } = useLocation();
-  const [alerts, setAlerts] = useState<Alerts>({ count: 0, items: [] });
+  const [alerts, setAlerts] = useState<Alerts>(cached ?? EMPTY);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -31,7 +52,7 @@ export function useDocumentAlerts(): Alerts {
 
   useEffect(() => {
     let live = true;
-    api<Alerts>("/api/documents/alerts")
+    loadAlerts()
       .then((result) => {
         if (live) setAlerts(result);
       })
@@ -39,7 +60,7 @@ export function useDocumentAlerts(): Alerts {
     return () => {
       live = false;
     };
-  }, [pathname, tick]);
+  }, [tick]);
 
   return alerts;
 }

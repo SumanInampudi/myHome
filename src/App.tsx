@@ -24,6 +24,7 @@ const Documents = lazy(() => import("./pages/Documents").then((module) => ({ def
 const Settlement = lazy(() => import("./pages/Settlement").then((module) => ({ default: module.Settlement })));
 const Search = lazy(() => import("./pages/Search").then((module) => ({ default: module.Search })));
 const Funds = lazy(() => import("./pages/Funds").then((module) => ({ default: module.Funds })));
+const Statement = lazy(() => import("./pages/Statement").then((module) => ({ default: module.Statement })));
 
 export function App() {
   return (
@@ -42,6 +43,7 @@ export function App() {
           <Route path="/books/payables" element={<Payables />} />
           <Route path="/books/revenue-components" element={<RevenueComponents />} />
           <Route path="/books/reports" element={<Reports />} />
+          <Route path="/books/statement" element={<Statement />} />
           <Route path="/books/password" element={<Password />} />
           <Route path="/books/receipts" element={<Receipts />} />
           <Route path="/books/review" element={<ReviewDeck />} />

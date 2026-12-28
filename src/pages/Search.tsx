@@ -1,19 +1,14 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Button, Icon, PageHeader, useTitle } from "../components/ui";
 import type { IconName } from "../components/ui/Icon";
-import { formatDate, formatDateLong, money } from "../format";
-import type { Expense, Revenue } from "../types";
+import { formatDate, money } from "../format";
 import { useLoad } from "../useLoad";
 
-type Owed = { id: string; personName: string; amountCents: number; remainingCents: number; settled: boolean; note: string };
-type Lent = Owed & { lentOn: string };
-type Borrowed = Owed & { borrowedOn: string };
-
 type Kind = "expense" | "income" | "owed" | "owe" | "fund";
-type Hit = { kind: Kind; id: string; day: string; amountCents: number; label: string; note: string; meta: string; link: string; score: number };
+type Hit = { kind: Kind; id: string; day: string; amountCents: number; label: string; note: string; meta: string; link: string };
 
 const KINDS: { id: Kind | "all"; label: string }[] = [
   { id: "all", label: "All" },
@@ -24,47 +19,18 @@ const KINDS: { id: Kind | "all"; label: string }[] = [
   { id: "fund", label: "Investments" },
 ];
 const KIND_ICONS: Record<Kind, IconName> = { expense: "cash", income: "bank", owed: "labour", owe: "owe", fund: "invest" };
-const SHOW_AT_MOST = 100;
-
-/** 3 = the amount itself, 2 = a word in the entry, 1 = digits inside the amount or date, 0 = no match. */
-function scoreOf(query: string, amountCents: number, day: string, words: (string | null | undefined)[]): number {
-  const text = query.trim().toLowerCase();
-  if (!text) return 0;
-  const typed = text.replace(/[₹,\s]/g, "").replace(/^rs\.?/, "");
-  const rupees = (amountCents / 100).toFixed(2);
-  if (/^\d+(\.\d{1,2})?$/.test(typed) && Number(typed) * 100 === amountCents) return 3;
-  const haystack = [...words, day, formatDate(day), formatDateLong(day), rupees, String(Math.round(amountCents / 100))].join(" ").toLowerCase();
-  if (haystack.includes(text)) return 2;
-  const digits = text.replace(/\D/g, "");
-  if (digits.length >= 2 && (rupees.replace(/\D/g, "").includes(digits) || day.replace(/\D/g, "").includes(digits))) return 1;
-  return 0;
-}
-
-function focusLink(page: string, id: string, day?: string): string {
-  return `${page}?${new URLSearchParams(day ? { focus: id, day } : { focus: id })}`;
-}
-
-function owedMeta(entry: Owed, verb: string): string {
-  return entry.settled ? `${verb} · settled` : `${verb} · ${money(entry.remainingCents)} left`;
-}
-
-function payMeta(entry: { paymentMethodName: string; accountId: string; accountName: string }): string {
-  const bank = entry.accountId !== "cash" && entry.accountName && entry.accountName !== entry.paymentMethodName ? entry.accountName : "";
-  return [entry.paymentMethodName, bank].filter(Boolean).join(" · ");
-}
 
 export function Search() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [typed, setTyped] = useState(() => params.get("q") ?? "");
-  const query = useDeferredValue(typed);
+  const query = useDeferredValue(typed).trim();
   const kind = (KINDS.some((option) => option.id === params.get("in")) ? params.get("in") : "all") as Kind | "all";
   const input = useRef<HTMLInputElement>(null);
-  const expenses = useLoad(() => api<{ entries: Expense[] }>("/api/expenses"));
-  const incomes = useLoad(() => api<{ entries: Revenue[] }>("/api/revenues"));
-  const lent = useLoad(() => api<{ entries: Lent[] }>("/api/receivables"));
-  const borrowed = useLoad(() => api<{ entries: Borrowed[] }>("/api/payables"));
-  const funds = useLoad(() => api<{ funds: { name: string; entries: { id: string; kind: "buy" | "sell"; movedOn: string; amountCents: number; note: string; accountName: string | null }[] }[] }>("/api/funds"));
+  const found = useLoad(
+    () => (query ? api<{ hits: Hit[]; total: number }>(`/api/search?q=${encodeURIComponent(query)}`) : Promise.resolve({ hits: [], total: 0 })),
+    query,
+  );
   useTitle("Search · My Pocket");
 
   useEffect(() => {
@@ -84,75 +50,10 @@ export function Search() {
     );
   }
 
-  const hits = useMemo(() => {
-    if (!query.trim()) return [];
-    const all: Hit[] = [
-      ...(expenses.data?.entries ?? []).map((entry) => ({
-        kind: "expense" as const,
-        id: entry.id,
-        day: entry.spentOn,
-        amountCents: entry.amountCents,
-        label: entry.categoryName,
-        note: entry.note,
-        meta: payMeta(entry),
-        link: focusLink("/books/expenses", entry.id, entry.spentOn),
-        score: scoreOf(query, entry.amountCents, entry.spentOn, [entry.note, entry.categoryName, entry.paymentMethodName, entry.accountName, entry.receiptName]),
-      })),
-      ...(incomes.data?.entries ?? []).map((entry) => ({
-        kind: "income" as const,
-        id: entry.id,
-        day: entry.receivedOn,
-        amountCents: entry.amountCents,
-        label: entry.componentName,
-        note: entry.note,
-        meta: payMeta(entry),
-        link: focusLink("/books/revenue", entry.id, entry.receivedOn),
-        score: scoreOf(query, entry.amountCents, entry.receivedOn, [entry.note, entry.componentName, entry.paymentMethodName, entry.accountName]),
-      })),
-      ...(lent.data?.entries ?? []).map((entry) => ({
-        kind: "owed" as const,
-        id: entry.id,
-        day: entry.lentOn,
-        amountCents: entry.amountCents,
-        label: entry.personName,
-        note: entry.note,
-        meta: owedMeta(entry, "Lent"),
-        link: focusLink("/books/receivables", entry.id),
-        score: scoreOf(query, entry.amountCents, entry.lentOn, [entry.note, entry.personName]),
-      })),
-      ...(borrowed.data?.entries ?? []).map((entry) => ({
-        kind: "owe" as const,
-        id: entry.id,
-        day: entry.borrowedOn,
-        amountCents: entry.amountCents,
-        label: entry.personName,
-        note: entry.note,
-        meta: owedMeta(entry, "Borrowed"),
-        link: focusLink("/books/payables", entry.id),
-        score: scoreOf(query, entry.amountCents, entry.borrowedOn, [entry.note, entry.personName]),
-      })),
-      ...(funds.data?.funds ?? []).flatMap((fund) =>
-        fund.entries.map((entry) => ({
-          kind: "fund" as const,
-          id: entry.id,
-          day: entry.movedOn,
-          amountCents: entry.amountCents,
-          label: fund.name,
-          note: entry.note,
-          meta: entry.kind === "buy" ? "Bought" : "Sold",
-          link: "/books/investments",
-          score: scoreOf(query, entry.amountCents, entry.movedOn, [entry.note, fund.name, entry.accountName, entry.kind === "buy" ? "bought" : "sold"]),
-        })),
-      ),
-    ];
-    return all.filter((hit) => hit.score > 0).sort((a, b) => b.score - a.score || (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
-  }, [query, expenses.data, incomes.data, lent.data, borrowed.data, funds.data]);
-
+  const hits = found.data?.hits ?? [];
   const counts: Record<Kind | "all", number> = { all: hits.length, expense: 0, income: 0, owed: 0, owe: 0, fund: 0 };
   for (const hit of hits) counts[hit.kind] += 1;
   const shown = hits.filter((hit) => kind === "all" || hit.kind === kind);
-  const loading = !expenses.data || !incomes.data || !lent.data || !borrowed.data || !funds.data;
-  const error = expenses.error || incomes.error || lent.error || borrowed.error || funds.error;
 
   return (
     <div className="page">
@@ -184,13 +85,13 @@ export function Search() {
         ) : null}
       </label>
 
-      {error ? <Banner tone="error">{error}</Banner> : null}
-      {!query.trim() ? (
+      {found.error ? <Banner tone="error">{found.error}</Banner> : null}
+      {!query ? (
         <p className="empty search-hint">Try an amount like 4500, a word from a note like “plumber”, a type like “Groceries”, or a person’s name.</p>
-      ) : loading ? (
+      ) : found.loading && !found.data ? (
         <p className="empty">Searching…</p>
       ) : hits.length === 0 ? (
-        <p className="empty">Nothing matches “{query.trim()}”.</p>
+        <p className="empty">Nothing matches “{query}”.</p>
       ) : (
         <>
           <div className="report-menu" role="group" aria-label="Show">
@@ -201,7 +102,7 @@ export function Search() {
             ))}
           </div>
           <PeekList>
-            {shown.slice(0, SHOW_AT_MOST).map((hit) => (
+            {shown.map((hit) => (
               <PeekRow
                 key={`${hit.kind}-${hit.id}`}
                 lead={<Icon name={KIND_ICONS[hit.kind]} />}
@@ -212,7 +113,7 @@ export function Search() {
               />
             ))}
           </PeekList>
-          {shown.length > SHOW_AT_MOST ? <p className="empty">Showing the first {SHOW_AT_MOST} of {shown.length}. Add another word to narrow it down.</p> : null}
+          {(found.data?.total ?? 0) > hits.length ? <p className="empty">Showing the first {hits.length} of {found.data?.total}. Add another word to narrow it down.</p> : null}
         </>
       )}
     </div>

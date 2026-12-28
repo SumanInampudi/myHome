@@ -51,6 +51,8 @@ const paths: Record<string, string> = {
   wallet: "M4 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11v3M16 13.5h.01",
   invest: "M4 18V9M10 18V5M16 18v-7M3 18h18",
   owe: "M9 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM14 10l7-7M15 3h6v6",
+  pdf: "M7 3h7l5 5v13H7zM14 3v5h5M4 12h11v6H4z",
+  share: "M12 3v12M7 8l5-5 5 5M5 12v8h14v-8",
 };
 
 export type IconName = keyof typeof paths;

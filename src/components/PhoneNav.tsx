@@ -73,7 +73,7 @@ export function PhoneNav() {
     return () => {
       live = false;
     };
-  }, [pathname]);
+  }, [pathname === "/books/review"]);
 
   useEffect(() => {
     function onCount(event: Event) {

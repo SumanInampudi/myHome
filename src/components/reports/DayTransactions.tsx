@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { entryHref } from "../../entryLinks";
 import { formatDateLong, money, shiftISODate, todayISO } from "../../format";
-import type { Expense, Investment, Revenue } from "../../types";
+import type { Expense, Revenue } from "../../types";
 import { EmptyLeaf } from "../EmptyLeaf";
 import { Banner, Boot, Button, Icon } from "../ui";
 import { CategoryLabel, PaymentLabel } from "../NamedLabel";
@@ -11,7 +11,11 @@ import { useLoad } from "../../useLoad";
 
 type ExpensePage = { entries: Expense[] };
 type RevenuePage = { entries: Revenue[] };
-type InvestmentPage = { entries: Investment[] };
+type FundPage = { funds: { name: string; entries: { id: string; kind: "buy" | "sell"; movedOn: string; amountCents: number; note: string }[] }[] };
+
+function dayQuery(day: string): string {
+  return `?lite=1&from=${day}&to=${day}`;
+}
 
 type DayLine = {
   id: string;
@@ -29,9 +33,9 @@ export function DayTransactions() {
   const [searchParams, setSearchParams] = useSearchParams();
   const dayParam = searchParams.get("day");
   const [day, setDay] = useState(() => (dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : today));
-  const expenses = useLoad(() => api<ExpensePage>("/api/expenses"));
-  const revenues = useLoad(() => api<RevenuePage>("/api/revenues"));
-  const investments = useLoad(() => api<InvestmentPage>("/api/investments"));
+  const expenses = useLoad(() => api<ExpensePage>(`/api/expenses${dayQuery(day)}`), day);
+  const revenues = useLoad(() => api<RevenuePage>(`/api/revenues${dayQuery(day)}`), day);
+  const funds = useLoad(() => api<FundPage>("/api/funds"));
 
   useEffect(() => {
     if (dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) && dayParam !== day) setDay(dayParam);
@@ -50,20 +54,19 @@ export function DayTransactions() {
     );
   }
 
-  const loading = (expenses.loading && !expenses.data) || (revenues.loading && !revenues.data) || (investments.loading && !investments.data);
-  const error = expenses.error || revenues.error || investments.error;
+  const loading = (expenses.loading && !expenses.data) || (revenues.loading && !revenues.data) || (funds.loading && !funds.data);
+  const error = expenses.error || revenues.error || funds.error;
 
-  const dayExpenses = useMemo(
-    () => (expenses.data?.entries ?? []).filter((entry) => entry.spentOn === day),
-    [expenses.data?.entries, day],
-  );
-  const dayRevenue = useMemo(
-    () => (revenues.data?.entries ?? []).filter((entry) => entry.receivedOn === day),
-    [revenues.data?.entries, day],
-  );
+  const dayExpenses = expenses.data?.entries ?? [];
+  const dayRevenue = revenues.data?.entries ?? [];
   const dayInvested = useMemo(
-    () => (investments.data?.entries ?? []).filter((entry) => entry.investedOn === day),
-    [investments.data?.entries, day],
+    () =>
+      (funds.data?.funds ?? []).flatMap((fund) =>
+        fund.entries
+          .filter((entry) => entry.movedOn === day && entry.kind === "buy")
+          .map((entry) => ({ id: entry.id, name: fund.name, note: entry.note, amountCents: entry.amountCents, movedOn: entry.movedOn })),
+      ),
+    [funds.data?.funds, day],
   );
 
   const outCents = dayExpenses.reduce((sum, entry) => sum + entry.amountCents, 0);
@@ -95,11 +98,11 @@ export function DayTransactions() {
       ...dayInvested.map((entry) => ({
         id: entry.id,
         kind: "investment" as const,
-        title: entry.investorName,
+        title: entry.name,
         note: entry.note,
         amountCents: entry.amountCents,
-        meta: entry.enteredByName,
-        at: entry.createdAt,
+        meta: "Bought",
+        at: entry.movedOn,
       })),
     ];
     return rows.sort((a, b) => b.at.localeCompare(a.at) || a.title.localeCompare(b.title));
@@ -111,7 +114,7 @@ export function DayTransactions() {
   function reloadAll() {
     void expenses.reload();
     void revenues.reload();
-    void investments.reload();
+    void funds.reload();
   }
 
   return (

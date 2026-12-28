@@ -16,11 +16,11 @@ import { DetailList } from "../components/PeekList";
 import { BottomSheet, Icon, IndianDateInput, RupeeInput, useTitle } from "../components/ui";
 import { SheetActions } from "../components/ui/SheetActions";
 import { formatDateLong, formatDateShort, formatDateTime, money, paiseToInput, shiftISODate, todayISO } from "../format";
-import type { Expense, NamedOption, Revenue } from "../types";
+import type { Expense, NamedOption } from "../types";
 import { useLoad } from "../useLoad";
 
 type ExpensePage = { entries: Expense[]; categories: NamedOption[]; paymentMethods: NamedOption[]; closedMonths: string[] };
-type RevenuePage = { entries: Revenue[] };
+type DayTotals = { in: { date: string; count: number; amountCents: number }[] };
 
 const TYPE_CHIP_LIMIT = 3;
 const QUICK_AMOUNTS = ["1000", "2000", "5000", "10000"];
@@ -398,7 +398,7 @@ function SiteExpenseFields({
 
 export function Expenses() {
   const { data, error, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
-  const { data: revenueData } = useLoad(() => api<RevenuePage>("/api/revenues"));
+  const { data: revenueDays } = useLoad(() => api<DayTotals>("/api/day-totals"));
   const { data: balances, reload: reloadBalances } = useLoad(() => api<AccountList>("/api/accounts"));
   useEffect(() => {
     if (data) void reloadBalances({ silent: true });
@@ -510,14 +510,11 @@ export function Expenses() {
   }, [entries]);
   const revenueByDay = useMemo(() => {
     const map = new Map<string, { count: number; totalCents: number }>();
-    for (const entry of revenueData?.entries ?? []) {
-      const current = map.get(entry.receivedOn) ?? { count: 0, totalCents: 0 };
-      current.count += 1;
-      current.totalCents += entry.amountCents;
-      map.set(entry.receivedOn, current);
+    for (const day of revenueDays?.in ?? []) {
+      map.set(day.date, { count: day.count, totalCents: day.amountCents });
     }
     return map;
-  }, [revenueData?.entries]);
+  }, [revenueDays?.in]);
   const detail = detailId ? entries.find((entry) => entry.id === detailId) ?? null : null;
   const sheetOpen = sheetMode === "add" || Boolean(detail);
   const editingEntry = sheetMode === "edit" ? detail : null;

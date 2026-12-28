@@ -41,6 +41,7 @@ import { registerReceivables } from "./receivables";
 import { accountForMethod, entryAccountSql, registerAccounts } from "./accounts";
 import { registerCash } from "./cash";
 import { registerFunds } from "./funds";
+import { registerPocket } from "./pocket";
 import { registerDocuments } from "./documents";
 import { registerPayables } from "./payables";
 import {
@@ -434,11 +435,27 @@ app.get("/api/partners", async (c) => {
 });
 
 app.get("/api/expenses", async (c) => {
+  const from = optionalDay(c.req.query("from"));
+  const to = optionalDay(c.req.query("to"));
+  if (from && to && from > to) throw new InputError("The start date is after the end date.");
+  const lite = c.req.query("lite") === "1";
+  const where: string[] = [];
+  const binds: string[] = [];
+  if (from) {
+    where.push("e.spent_on >= ?");
+    binds.push(from);
+  }
+  if (to) {
+    where.push("e.spent_on <= ?");
+    binds.push(to);
+  }
+  const sql = `${EXPENSE_SELECT}${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY e.spent_on DESC, e.created_at DESC`;
+  const statement = c.get("db").prepare(sql);
   const [entries, categories, paymentMethods, logs, closedMonths] = await Promise.all([
-    c.get("db").prepare(`${EXPENSE_SELECT} ORDER BY e.spent_on DESC, e.created_at DESC`).all<ExpenseRow>(),
+    (binds.length ? statement.bind(...binds) : statement).all<ExpenseRow>(),
     listCategories(c.get("db")),
     listPaymentMethods(c.get("db")),
-    logsByEntity(c.get("db"), "expense"),
+    lite ? Promise.resolve(new Map<string, ActivityEntry[]>()) : logsByEntity(c.get("db"), "expense"),
     closedMonthList(c.get("db")),
   ]);
   return c.json({
@@ -760,11 +777,27 @@ app.delete("/api/investments/:id/receipt", async (c) => {
 });
 
 app.get("/api/revenues", async (c) => {
+  const from = optionalDay(c.req.query("from"));
+  const to = optionalDay(c.req.query("to"));
+  if (from && to && from > to) throw new InputError("The start date is after the end date.");
+  const lite = c.req.query("lite") === "1";
+  const where: string[] = [];
+  const binds: string[] = [];
+  if (from) {
+    where.push("r.received_on >= ?");
+    binds.push(from);
+  }
+  if (to) {
+    where.push("r.received_on <= ?");
+    binds.push(to);
+  }
+  const sql = `${REVENUE_SELECT}${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY r.received_on DESC, r.created_at DESC`;
+  const statement = c.get("db").prepare(sql);
   const [entries, components, paymentMethods, logs, closedMonths] = await Promise.all([
-    c.get("db").prepare(`${REVENUE_SELECT} ORDER BY r.received_on DESC, r.created_at DESC`).all<RevenueRow>(),
+    (binds.length ? statement.bind(...binds) : statement).all<RevenueRow>(),
     listComponents(c.get("db")),
     listPaymentMethods(c.get("db")),
-    logsByEntity(c.get("db"), "revenue"),
+    lite ? Promise.resolve(new Map<string, ActivityEntry[]>()) : logsByEntity(c.get("db"), "revenue"),
     closedMonthList(c.get("db")),
   ]);
   return c.json({
@@ -916,6 +949,7 @@ registerReceivables(app);
 registerAccounts(app);
 registerCash(app);
 registerFunds(app);
+registerPocket(app);
 registerPayables(app);
 registerDocuments(app);
 

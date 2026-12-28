@@ -10,6 +10,13 @@ import { useLoad } from "../../useLoad";
 import { MoneyTrend } from "./MoneyTrend";
 import { periodBounds, type PeriodId } from "./PeriodPicker";
 import { buildTrend, buildTrendSeries, chooseTrendGrain, groupSums, inclusiveDays, previousPeriodBounds, trendBucket, weekdayTotals } from "./reportMath";
+
+function booksQuery(from?: string, to?: string): string {
+  const query = new URLSearchParams({ lite: "1" });
+  if (from) query.set("from", from);
+  if (to) query.set("to", to);
+  return `?${query}`;
+}
 import { SpendLine } from "./SpendLine";
 
 type ExpensePage = { entries: Expense[] };
@@ -81,7 +88,13 @@ function Lines({ lines }: { lines: Expense[] }) {
 }
 
 export function ExpenseReports({ period, from, to }: { period: PeriodId; from: string; to: string }) {
-  const { data, error, loading, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
+  const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
+  const previous = useMemo(() => previousPeriodBounds(period, range.from, range.to), [period, range.from, range.to]);
+  const loadFrom = previous?.from ?? range.from;
+  const { data, error, loading, reload } = useLoad(
+    () => api<ExpensePage>(`/api/expenses${booksQuery(loadFrom, range.to)}`),
+    `${loadFrom ?? ""}-${range.to ?? ""}`,
+  );
   const [payment, setPayment] = useState<string | null>(null);
   const [openType, setOpenType] = useState<string | null>(null);
   const [showAllTypes, setShowAllTypes] = useState(false);
@@ -92,8 +105,6 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
     setOpenType(null);
   }, [period, from, to]);
 
-  const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
-  const previous = useMemo(() => previousPeriodBounds(period, range.from, range.to), [period, range.from, range.to]);
   const entries = data?.entries ?? [];
 
   const filtered = useMemo(

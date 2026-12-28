@@ -6,30 +6,14 @@ import { expiryText, useDocumentAlerts } from "../documentAlerts";
 import { money } from "../format";
 import { useLoad } from "../useLoad";
 
-type ReceivablesSummary = {
-  totalOwedCents: number;
-};
-
-type PayablesSummary = {
-  totalDueCents: number;
-};
-
-type CashSummary = {
+type OverviewData = {
   cashCents: number;
   bankCents: number;
   expensesCents: number;
-  accounts?: Account[];
-};
-
-type FundsSummary = {
+  accounts: Account[];
+  owedCents: number;
+  dueCents: number;
   investedCents: number;
-};
-
-type OverviewData = {
-  cash: CashSummary;
-  receivables: ReceivablesSummary;
-  payables: PayablesSummary;
-  funds: FundsSummary;
 };
 
 function share(value: number, total: number): number {
@@ -39,46 +23,8 @@ function share(value: number, total: number): number {
 
 const BANK_TONES = ["in", "bank-b", "bank-c"];
 
-function ShareRow({
-  to,
-  label,
-  cents,
-  tone,
-  held,
-  total,
-  valueClass,
-}: {
-  to: string;
-  label: string;
-  cents: number;
-  tone: string;
-  held: number;
-  total: number;
-  valueClass?: string;
-}) {
-  return (
-    <Link to={to} className="worth-row worth-share">
-      <span>
-        <i className={`fin-dot ${tone}`} /> {label}
-      </span>
-      <strong className={valueClass ?? (cents < 0 ? "out" : undefined)}>{money(cents)}</strong>
-      <i className="worth-share-track" aria-hidden="true">
-        <i className={tone} style={{ width: `${share(held, total)}%` }} />
-      </i>
-    </Link>
-  );
-}
-
 export function Dashboard() {
-  const { data, error, loading, reload } = useLoad<OverviewData>(async () => {
-    const [cash, receivables, payables, funds] = await Promise.all([
-      api<CashSummary>("/api/cash"),
-      api<ReceivablesSummary>("/api/receivables"),
-      api<PayablesSummary>("/api/payables"),
-      api<FundsSummary>("/api/funds"),
-    ]);
-    return { cash, receivables, payables, funds };
-  });
+  const { data, error, loading, reload } = useLoad(() => api<OverviewData>("/api/overview"));
   const documentAlerts = useDocumentAlerts();
   useTitle("Overview · My Pocket");
 
@@ -92,13 +38,13 @@ export function Dashboard() {
     );
   }
 
-  const bankCents = data.cash.bankCents;
-  const cashCents = data.cash.cashCents;
-  const owedCents = data.receivables.totalOwedCents;
-  const oweCents = data.payables.totalDueCents;
-  const expensesCents = data.cash.expensesCents;
-  const investedCents = data.funds.investedCents;
-  const banks = banksOf(data.cash.accounts ?? []);
+  const bankCents = data.bankCents;
+  const cashCents = data.cashCents;
+  const owedCents = data.owedCents;
+  const oweCents = data.dueCents;
+  const expensesCents = data.expensesCents;
+  const investedCents = data.investedCents;
+  const banks = banksOf(data.accounts ?? []);
   const bankHeld = Math.max(bankCents, 0);
   const cashHeld = Math.max(cashCents, 0);
   const cashInHand = bankHeld + cashHeld;
@@ -124,7 +70,7 @@ export function Dashboard() {
         </div>
 
         <div className="worth-block">
-          <p className="worth-kicker">Banks</p>
+          <p className="worth-kicker">Banks and cash</p>
           <div className="bank-cards">
             {(banks.length > 0 ? banks : [{ id: "bank", name: "Bank", balanceCents: bankCents }]).map((bank, index) => (
               <Link
@@ -137,25 +83,24 @@ export function Dashboard() {
                 </span>
                 <strong className={bank.balanceCents < 0 ? "out" : undefined}>{money(bank.balanceCents)}</strong>
                 <i className="worth-share-track" aria-hidden="true">
-                  <i className={BANK_TONES[index % BANK_TONES.length]} style={{ width: `${share(Math.max(bank.balanceCents, 0), bankHeld || 1)}%` }} />
+                  <i className={BANK_TONES[index % BANK_TONES.length]} style={{ width: `${share(Math.max(bank.balanceCents, 0), cashInHand || 1)}%` }} />
                 </i>
               </Link>
             ))}
+            <Link to="/books/cash?account=cash" className="bank-card cash">
+              <span>
+                <i className="fin-dot cash" /> Cash
+              </span>
+              <strong className={cashCents < 0 ? "out" : undefined}>{money(cashCents)}</strong>
+              <i className="worth-share-track" aria-hidden="true">
+                <i className="cash" style={{ width: `${share(cashHeld, cashInHand || 1)}%` }} />
+              </i>
+            </Link>
           </div>
-          {banks.length > 1 ? (
-            <p className="bank-cards-total">
-              Bank total <b className={bankCents < 0 ? "out" : undefined}>{money(bankCents)}</b>
-            </p>
-          ) : null}
         </div>
 
         <div className="worth-block">
           <p className="worth-kicker">What you have</p>
-          <div className="worth-bar" aria-hidden="true">
-            {bankHeld > 0 ? <i className="in" style={{ width: `${share(bankHeld, cashInHand)}%` }} /> : null}
-            {cashHeld > 0 ? <i className="cash" style={{ width: `${share(cashHeld, cashInHand)}%` }} /> : null}
-          </div>
-          <ShareRow to="/books/cash?account=cash" label="Cash" cents={cashCents} tone="cash" held={cashHeld} total={cashInHand} />
           <Link to="/books/investments" className="worth-row">
             <span><i className="fin-dot fund" /> Investments</span>
             <strong>{money(investedCents)}</strong>

@@ -11,12 +11,22 @@ import { buildTrend, chooseTrendGrain, groupSums, weekdayTotals } from "./report
 
 type RevenuePage = { entries: Revenue[] };
 
+function booksQuery(from?: string, to?: string): string {
+  const query = new URLSearchParams({ lite: "1" });
+  if (from) query.set("from", from);
+  if (to) query.set("to", to);
+  return `?${query}`;
+}
+
 export function RevenueReports({ period, from, to }: { period: PeriodId; from: string; to: string }) {
-  const { data, error, loading, reload } = useLoad(() => api<RevenuePage>("/api/revenues"));
+  const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
+  const { data, error, loading, reload } = useLoad(
+    () => api<RevenuePage>(`/api/revenues${booksQuery(range.from, range.to)}`),
+    `${range.from ?? ""}-${range.to ?? ""}`,
+  );
   const [component, setComponent] = useState<string | null>(null);
   const [showAllComponents, setShowAllComponents] = useState(false);
 
-  const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
 
   const inPeriod = useMemo(() => {
     const entries = data?.entries ?? [];
