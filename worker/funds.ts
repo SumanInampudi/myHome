@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { mustAccount, openingDay } from "./accounts";
 import { InputError } from "./errors";
 import type { AppEnv, BookDb } from "./types";
-import { day, jsonObject, moneyCents, noteOf, personName } from "./validate";
+import { day, isUnique, jsonObject, moneyCents, noteOf, personName } from "./validate";
 
 type FundRow = { id: string; name: string };
 type EntryRow = {
@@ -140,6 +140,21 @@ async function readEntry(db: BookDb, body: Record<string, unknown>, existing?: E
 export function registerFunds(app: Hono<AppEnv>): void {
   app.get("/api/funds", async (c) => c.json(await listFunds(c.get("db"))));
 
+  app.post("/api/funds", async (c) => {
+    const db = c.get("db");
+    const name = personName((await jsonObject(c.req.raw)).name, "Fund name");
+    const existing = await db.prepare("SELECT id, name FROM mutual_funds WHERE name = ?").bind(name).first<{ id: string; name: string }>();
+    if (existing) return c.json({ id: existing.id, name: existing.name, created: false });
+    const id = crypto.randomUUID();
+    try {
+      await db.prepare("INSERT INTO mutual_funds (id, name, created_at) VALUES (?, ?, ?)").bind(id, name, new Date().toISOString()).run();
+    } catch (error) {
+      if (isUnique(error)) throw new InputError("That fund already exists.", 409);
+      throw error;
+    }
+    return c.json({ id, name, created: true });
+  });
+
   app.post("/api/funds/entries", async (c) => {
     const db = c.get("db");
     const input = await readEntry(db, await jsonObject(c.req.raw));
@@ -203,6 +218,31 @@ export function registerFunds(app: Hono<AppEnv>): void {
     await db.prepare("DELETE FROM fund_entries WHERE id = ?").bind(id).run();
     const left = await db.prepare("SELECT COUNT(*) AS n FROM fund_entries WHERE fund_id = ?").bind(row.fund_id).first<{ n: number }>();
     if (Number(left?.n ?? 0) === 0) await db.prepare("DELETE FROM mutual_funds WHERE id = ?").bind(row.fund_id).run();
+    return c.json(await listFunds(db));
+  });
+
+  app.patch("/api/funds/:id", async (c) => {
+    const db = c.get("db");
+    const id = c.req.param("id");
+    const existing = await db.prepare("SELECT id FROM mutual_funds WHERE id = ?").bind(id).first();
+    if (!existing) throw new InputError("That fund is no longer here.", 404);
+    const name = personName((await jsonObject(c.req.raw)).name, "Fund name");
+    try {
+      await db.prepare("UPDATE mutual_funds SET name = ? WHERE id = ?").bind(name, id).run();
+    } catch (error) {
+      if (isUnique(error)) throw new InputError("That fund already exists.", 409);
+      throw error;
+    }
+    return c.json(await listFunds(db));
+  });
+
+  app.delete("/api/funds/:id", async (c) => {
+    const db = c.get("db");
+    const id = c.req.param("id");
+    const used = await db.prepare("SELECT COUNT(*) AS n FROM fund_entries WHERE fund_id = ?").bind(id).first<{ n: number }>();
+    if (Number(used?.n ?? 0) > 0) throw new InputError("That fund still has investments.");
+    const result = await db.prepare("DELETE FROM mutual_funds WHERE id = ?").bind(id).run();
+    if (!result.meta.changes) throw new InputError("That fund is no longer here.", 404);
     return c.json(await listFunds(db));
   });
 }

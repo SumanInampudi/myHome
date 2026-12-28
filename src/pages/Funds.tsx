@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { AccountSelect, banksOf, lastBank, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
@@ -44,6 +44,12 @@ export function Funds() {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [newFundOpen, setNewFundOpen] = useState(false);
+  const [newFundName, setNewFundName] = useState("");
+  const [creatingFund, setCreatingFund] = useState(false);
+  const freshFund = useRef("");
+  const [renaming, setRenaming] = useState(false);
+  const [rename, setRename] = useState("");
   useTitle("Investments · My Pocket");
 
   const funds = data?.funds ?? [];
@@ -54,9 +60,9 @@ export function Funds() {
   const sellBuy = funds.flatMap((fund) => fund.entries).find((entry) => entry.id === buyId) ?? null;
   const editingSale = editingId ? funds.flatMap((fund) => fund.entries).find((entry) => entry.id === editingId && entry.kind === "sell") ?? null : null;
   const sellAvailable = sellBuy ? sellBuy.remainingCents + (editingSale?.costCents ?? 0) : 0;
-  const fundNames = useMemo(() => funds.map((fund) => fund.name), [funds]);
-
   function resetForm() {
+    const unused = freshFund.current;
+    freshFund.current = "";
     setSheet(null);
     setEditingId(null);
     setBuyId("");
@@ -67,6 +73,13 @@ export function Funds() {
     setCost("");
     setNote("");
     setFormError("");
+    setNewFundOpen(false);
+    setNewFundName("");
+    if (unused) {
+      void api(`/api/funds/${unused}`, { method: "DELETE" })
+        .then(() => reload())
+        .catch(() => {});
+    }
   }
 
   function beginBuy(fund?: Fund) {
@@ -74,7 +87,64 @@ export function Funds() {
     setSheet("buy");
     setPickedFund(fund?.id ?? "");
     setName(fund?.name ?? "");
+    setNewFundOpen(!fund && funds.length === 0);
     setAccountId(lastBank(accounts));
+  }
+
+  async function createFund() {
+    const next = newFundName.trim();
+    if (next.length < 2) {
+      setFormError("Enter a fund name (at least 2 characters).");
+      return;
+    }
+    setCreatingFund(true);
+    setFormError("");
+    try {
+      const created = await api<{ id: string; name: string; created: boolean }>("/api/funds", {
+        method: "POST",
+        body: JSON.stringify({ name: next }),
+      });
+      setPickedFund(created.id);
+      setName(created.name);
+      freshFund.current = created.created ? created.id : "";
+      setNewFundOpen(false);
+      setNewFundName("");
+      await reload();
+    } catch (err) {
+      setFormError(errorMessage(err, "Could not add that fund."));
+    } finally {
+      setCreatingFund(false);
+    }
+  }
+
+  async function saveRename(event: FormEvent) {
+    event.preventDefault();
+    if (!openFund) return;
+    const next = rename.trim();
+    if (next.length < 2) {
+      setFormError("Enter a fund name (at least 2 characters).");
+      return;
+    }
+    if (next !== openFund.name) {
+      const uses = openFund.entries.length === 1 ? "1 investment" : `${openFund.entries.length} investments`;
+      const ok = await askConfirm({
+        title: "Rename fund",
+        message: `“${openFund.name}” is used on ${uses}. Renaming it to “${next}” will change the name on every one of them.`,
+        confirmLabel: "Rename",
+      });
+      if (!ok) return;
+    }
+    setSaving(true);
+    setFormError("");
+    try {
+      await api(`/api/funds/${openFund.id}`, { method: "PATCH", body: JSON.stringify({ name: next }) });
+      setRenaming(false);
+      await reload();
+    } catch (err) {
+      setFormError(errorMessage(err, "Could not rename that fund."));
+    } finally {
+      setSaving(false);
+    }
   }
 
   function beginEdit(entry: FundEntry, fund: Fund) {
@@ -125,6 +195,7 @@ export function Funds() {
           note,
         }),
       });
+      freshFund.current = "";
       resetForm();
       await reload();
     } catch (err) {
@@ -219,10 +290,29 @@ export function Funds() {
         </div>
       ) : null}
 
-      <BottomSheet open={Boolean(openFund) && !entryId && !sheet} title={openFund?.name ?? "Fund"} dialog onClose={() => setFundId(null)}>
+      <BottomSheet
+        open={Boolean(openFund) && !entryId && !sheet}
+        title={openFund?.name ?? "Fund"}
+        dialog
+        onClose={() => {
+          setFundId(null);
+          setRenaming(false);
+          setFormError("");
+        }}
+      >
         {openFund ? (
           <div className="detail-sheet">
-            <DetailList rows={[{ label: "Still invested", value: money(openFund.investedCents) }]} />
+            {formError ? <Banner tone="error">{formError}</Banner> : null}
+            {renaming ? (
+              <form className="sheet-stack" onSubmit={(event) => void saveRename(event)}>
+                <Field label="Fund name" wide>
+                  <input required minLength={2} maxLength={80} aria-label="Fund name" value={rename} onChange={(event) => setRename(event.target.value)} />
+                </Field>
+                <SheetActions saving={saving} onCancel={() => setRenaming(false)} actionLabel="Save name" actionIcon="check" />
+              </form>
+            ) : (
+              <DetailList rows={[{ label: "Still invested", value: money(openFund.investedCents) }]} />
+            )}
             <PeekList>
               {openFund.entries.map((entry) => (
                 <PeekRow
@@ -234,9 +324,24 @@ export function Funds() {
                 />
               ))}
             </PeekList>
-            <div className="detail-actions">
-              <Button onClick={() => beginBuy(openFund)}>Buy more</Button>
-            </div>
+            {renaming ? null : (
+              <div className="detail-actions">
+                <button
+                  className="icon-btn"
+                  type="button"
+                  aria-label="Rename fund"
+                  title="Rename fund"
+                  onClick={() => {
+                    setRename(openFund.name);
+                    setRenaming(true);
+                    setFormError("");
+                  }}
+                >
+                  <Icon name="pencil" />
+                </button>
+                <Button onClick={() => beginBuy(openFund)}>Buy more</Button>
+              </div>
+            )}
           </div>
         ) : null}
       </BottomSheet>
@@ -288,18 +393,64 @@ export function Funds() {
       <BottomSheet open={sheet === "buy"} title={editingId ? "Edit purchase" : "Add investment"} onClose={resetForm}>
         {formError ? <Banner tone="error">{formError}</Banner> : null}
         <form className="form-grid sheet-stack" onSubmit={(event) => void save(event)}>
-          <Field label="Fund" wide>
-            {pickedFund ? (
-              <input value={name} readOnly aria-label="Fund" />
-            ) : (
-              <input required minLength={2} maxLength={80} list="fund-names" placeholder="e.g. DSP Nifty 50 Index Fund" value={name} onChange={(event) => setName(event.target.value)} />
-            )}
-            <datalist id="fund-names">
-              {fundNames.map((fundName) => (
-                <option key={fundName} value={fundName} />
-              ))}
-            </datalist>
-          </Field>
+          {editingId ? (
+            <Field label="Fund name" wide>
+              <input value={name} readOnly aria-label="Fund name" />
+            </Field>
+          ) : newFundOpen ? (
+            <Field label="New fund name" wide>
+              <div className="lookup-inline">
+                <input
+                  autoFocus
+                  aria-label="New fund name"
+                  placeholder="e.g. DSP Nifty 50 Index Fund"
+                  maxLength={80}
+                  value={newFundName}
+                  disabled={creatingFund}
+                  onChange={(event) => setNewFundName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void createFund();
+                    }
+                  }}
+                />
+                <Button size="small" tone="primary" type="button" disabled={creatingFund} onClick={() => void createFund()}>
+                  {creatingFund ? "…" : "Add"}
+                </Button>
+                {funds.length > 0 ? (
+                  <button className="text-btn" type="button" disabled={creatingFund} onClick={() => { setNewFundOpen(false); setNewFundName(""); }}>
+                    Cancel
+                  </button>
+                ) : null}
+              </div>
+            </Field>
+          ) : (
+            <Field label="Fund name" wide>
+              <select
+                required
+                aria-label="Fund name"
+                value={pickedFund}
+                onChange={(event) => {
+                  if (event.target.value === "__new_fund__") {
+                    setNewFundOpen(true);
+                    return;
+                  }
+                  const fund = funds.find((item) => item.id === event.target.value);
+                  setPickedFund(event.target.value);
+                  setName(fund?.name ?? "");
+                }}
+              >
+                <option value="">Choose</option>
+                <option value="__new_fund__">+ New fund…</option>
+                {funds.map((fund) => (
+                  <option key={fund.id} value={fund.id}>
+                    {fund.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label="Date">
             <IndianDateInput required label="Date" value={movedOn} onChange={setMovedOn} />
           </Field>
