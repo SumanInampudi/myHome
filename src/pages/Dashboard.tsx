@@ -101,10 +101,9 @@ export function Dashboard() {
   const banks = banksOf(data.cash.accounts ?? []);
   const bankHeld = Math.max(bankCents, 0);
   const cashHeld = Math.max(cashCents, 0);
-  const investedHeld = Math.max(investedCents, 0);
-  const haveCents = bankHeld + cashHeld + investedHeld + owedCents;
-  const scaleMax = Math.max(haveCents, oweCents, 1);
-  const netCents = bankCents + cashCents + investedCents;
+  const cashInHand = bankHeld + cashHeld;
+  const scaleMax = Math.max(cashInHand, oweCents, 1);
+  const netCents = bankCents + cashCents;
   const afterSettleCents = netCents - oweCents;
 
   return (
@@ -117,7 +116,7 @@ export function Dashboard() {
         <div className="worth-hero">
           <span>Net</span>
           <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
-          <small>Bank + Cash + Investments</small>
+          <small>Bank + Cash</small>
           <p className="worth-after">
             After I settle
             <b className={afterSettleCents < 0 ? "out" : "in"}>{money(afterSettleCents)}</b>
@@ -125,36 +124,46 @@ export function Dashboard() {
         </div>
 
         <div className="worth-block">
+          <p className="worth-kicker">Banks</p>
+          <div className="bank-cards">
+            {(banks.length > 0 ? banks : [{ id: "bank", name: "Bank", balanceCents: bankCents }]).map((bank, index) => (
+              <Link
+                key={bank.id}
+                to={banks.length > 0 ? `/books/cash?account=${encodeURIComponent(bank.id)}` : "/books/cash"}
+                className={`bank-card ${BANK_TONES[index % BANK_TONES.length]}`}
+              >
+                <span>
+                  <i className={`fin-dot ${BANK_TONES[index % BANK_TONES.length]}`} /> {bank.name}
+                </span>
+                <strong className={bank.balanceCents < 0 ? "out" : undefined}>{money(bank.balanceCents)}</strong>
+                <i className="worth-share-track" aria-hidden="true">
+                  <i className={BANK_TONES[index % BANK_TONES.length]} style={{ width: `${share(Math.max(bank.balanceCents, 0), bankHeld || 1)}%` }} />
+                </i>
+              </Link>
+            ))}
+          </div>
+          {banks.length > 1 ? (
+            <p className="bank-cards-total">
+              Bank total <b className={bankCents < 0 ? "out" : undefined}>{money(bankCents)}</b>
+            </p>
+          ) : null}
+        </div>
+
+        <div className="worth-block">
           <p className="worth-kicker">What you have</p>
           <div className="worth-bar" aria-hidden="true">
-            {banks.map((bank, index) =>
-              bank.balanceCents > 0 ? (
-                <i key={bank.id} className={BANK_TONES[index % BANK_TONES.length]} style={{ width: `${share(bank.balanceCents, haveCents)}%` }} />
-              ) : null,
-            )}
-            {banks.length === 0 && bankHeld > 0 ? <i className="in" style={{ width: `${share(bankHeld, haveCents)}%` }} /> : null}
-            {cashHeld > 0 ? <i className="cash" style={{ width: `${share(cashHeld, haveCents)}%` }} /> : null}
-            {investedHeld > 0 ? <i className="fund" style={{ width: `${share(investedHeld, haveCents)}%` }} /> : null}
-            {owedCents > 0 ? <i className="owed" style={{ width: `${share(owedCents, haveCents)}%` }} /> : null}
+            {bankHeld > 0 ? <i className="in" style={{ width: `${share(bankHeld, cashInHand)}%` }} /> : null}
+            {cashHeld > 0 ? <i className="cash" style={{ width: `${share(cashHeld, cashInHand)}%` }} /> : null}
           </div>
-          {banks.length > 0
-            ? banks.map((bank, index) => (
-                <ShareRow
-                  key={bank.id}
-                  to={`/books/cash?account=${encodeURIComponent(bank.id)}`}
-                  label={bank.name}
-                  cents={bank.balanceCents}
-                  tone={BANK_TONES[index % BANK_TONES.length]}
-                  held={Math.max(bank.balanceCents, 0)}
-                  total={haveCents}
-                />
-              ))
-            : (
-                <ShareRow to="/books/cash" label="Bank" cents={bankCents} tone="in" held={bankHeld} total={haveCents} valueClass={bankCents < 0 ? "out" : "in"} />
-              )}
-          <ShareRow to="/books/cash?account=cash" label="Cash" cents={cashCents} tone="cash" held={cashHeld} total={haveCents} />
-          <ShareRow to="/books/investments" label="Investments" cents={investedCents} tone="fund" held={investedHeld} total={haveCents} valueClass={undefined} />
-          <ShareRow to="/books/receivables" label="Owed to me" cents={owedCents} tone="owed" held={Math.max(owedCents, 0)} total={haveCents} valueClass="owed" />
+          <ShareRow to="/books/cash?account=cash" label="Cash" cents={cashCents} tone="cash" held={cashHeld} total={cashInHand} />
+          <Link to="/books/investments" className="worth-row">
+            <span><i className="fin-dot fund" /> Investments</span>
+            <strong>{money(investedCents)}</strong>
+          </Link>
+          <Link to="/books/receivables" className="worth-row">
+            <span><i className="fin-dot owed" /> Owed to me</span>
+            <strong className="owed">{money(owedCents)}</strong>
+          </Link>
         </div>
 
         <div className="worth-block">
