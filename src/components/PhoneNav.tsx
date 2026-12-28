@@ -19,6 +19,7 @@ const menuGroups: { label: string; links: { to: string; label: string; icon: Ico
     label: "Money",
     links: [
       { to: "/books/cash", label: "Cash & bank", icon: "wallet" },
+      { to: "/books/investments", label: "Investments", icon: "invest" },
       { to: "/books/receivables", label: "Owed to me", icon: "labour" },
       { to: "/books/payables", label: "I owe", icon: "owe" },
       { to: "/books/bills", label: "Bills", icon: "calendar" },

@@ -49,6 +49,7 @@ const paths: Record<string, string> = {
   upload: "M12 20V9M7 14l5-5 5 5M5 4h14",
   transfer: "M4 8h15l-4-4M20 16H5l4 4",
   wallet: "M4 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11v3M16 13.5h.01",
+  invest: "M4 18V9M10 18V5M16 18v-7M3 18h18",
   owe: "M9 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM14 10l7-7M15 3h6v6",
 };
 

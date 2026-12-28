@@ -20,7 +20,7 @@ type EntryRow = { id: string; on_day: string; amount_cents: number; note: string
 
 type CashActivity = {
   id: string;
-  kind: "move" | "expense" | "revenue" | "borrowed" | "repaid" | "received" | "lent";
+  kind: "move" | "expense" | "revenue" | "borrowed" | "repaid" | "received" | "lent" | "invested" | "redeemed";
   on: string;
   amountCents: number;
   inflow: boolean;
@@ -38,7 +38,7 @@ async function snapshot(db: BookDb, requested: string | undefined) {
   const names = new Map(accounts.map((account) => [account.id, account.name]));
   const nameOf = (id: string) => names.get(id) ?? "Removed account";
 
-  const [movements, cashSpent, allExpenses, expenses, revenues, borrowed, repaid, received, lent] = await Promise.all([
+  const [movements, cashSpent, allExpenses, expenses, revenues, borrowed, repaid, received, lent, invested, redeemed] = await Promise.all([
     db.prepare(
       `SELECT id, moved_on, from_account, to_account, amount_cents, note, COALESCE(locked, 0) AS locked, created_at
        FROM cash_movements
@@ -104,6 +104,22 @@ async function snapshot(db: BookDb, requested: string | undefined) {
     )
       .bind(from, accountId)
       .all<EntryRow>(),
+    db.prepare(
+      `SELECT e.id, e.moved_on AS on_day, e.amount_cents, e.note, e.created_at, 'Invested in ' || f.name AS title
+       FROM fund_entries e
+       JOIN mutual_funds f ON f.id = e.fund_id
+       WHERE e.kind = 'buy' AND e.moved_on >= ? AND e.account_id = ?`,
+    )
+      .bind(from, accountId)
+      .all<EntryRow>(),
+    db.prepare(
+      `SELECT e.id, e.moved_on AS on_day, e.amount_cents, e.note, e.created_at, 'Sold ' || f.name AS title
+       FROM fund_entries e
+       JOIN mutual_funds f ON f.id = e.fund_id
+       WHERE e.kind = 'sell' AND e.moved_on >= ? AND e.account_id = ?`,
+    )
+      .bind(from, accountId)
+      .all<EntryRow>(),
   ]);
 
   let withdrawnCents = 0;
@@ -158,6 +174,8 @@ async function snapshot(db: BookDb, requested: string | undefined) {
     ...rows(repaid.results, "repaid", false),
     ...rows(received.results, "received", true),
     ...rows(lent.results, "lent", false),
+    ...rows(invested.results, "invested", false),
+    ...rows(redeemed.results, "redeemed", true),
   ].sort((a, b) => b.on.localeCompare(a.on) || b.createdAt.localeCompare(a.createdAt));
 
   const cashCents = accounts.filter((account) => account.kind === "cash").reduce((sum, account) => sum + account.balanceCents, 0);

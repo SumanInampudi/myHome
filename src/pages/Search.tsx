@@ -12,7 +12,7 @@ type Owed = { id: string; personName: string; amountCents: number; remainingCent
 type Lent = Owed & { lentOn: string };
 type Borrowed = Owed & { borrowedOn: string };
 
-type Kind = "expense" | "income" | "owed" | "owe";
+type Kind = "expense" | "income" | "owed" | "owe" | "fund";
 type Hit = { kind: Kind; id: string; day: string; amountCents: number; label: string; note: string; meta: string; link: string; score: number };
 
 const KINDS: { id: Kind | "all"; label: string }[] = [
@@ -21,8 +21,9 @@ const KINDS: { id: Kind | "all"; label: string }[] = [
   { id: "income", label: "Income" },
   { id: "owed", label: "Owed to me" },
   { id: "owe", label: "I owe" },
+  { id: "fund", label: "Investments" },
 ];
-const KIND_ICONS: Record<Kind, IconName> = { expense: "cash", income: "bank", owed: "labour", owe: "owe" };
+const KIND_ICONS: Record<Kind, IconName> = { expense: "cash", income: "bank", owed: "labour", owe: "owe", fund: "invest" };
 const SHOW_AT_MOST = 100;
 
 /** 3 = the amount itself, 2 = a word in the entry, 1 = digits inside the amount or date, 0 = no match. */
@@ -63,6 +64,7 @@ export function Search() {
   const incomes = useLoad(() => api<{ entries: Revenue[] }>("/api/revenues"));
   const lent = useLoad(() => api<{ entries: Lent[] }>("/api/receivables"));
   const borrowed = useLoad(() => api<{ entries: Borrowed[] }>("/api/payables"));
+  const funds = useLoad(() => api<{ funds: { name: string; entries: { id: string; kind: "buy" | "sell"; movedOn: string; amountCents: number; note: string; accountName: string | null }[] }[] }>("/api/funds"));
   useTitle("Search · My Pocket");
 
   useEffect(() => {
@@ -129,19 +131,32 @@ export function Search() {
         link: focusLink("/books/payables", entry.id),
         score: scoreOf(query, entry.amountCents, entry.borrowedOn, [entry.note, entry.personName]),
       })),
+      ...(funds.data?.funds ?? []).flatMap((fund) =>
+        fund.entries.map((entry) => ({
+          kind: "fund" as const,
+          id: entry.id,
+          day: entry.movedOn,
+          amountCents: entry.amountCents,
+          label: fund.name,
+          note: entry.note,
+          meta: entry.kind === "buy" ? "Bought" : "Sold",
+          link: "/books/investments",
+          score: scoreOf(query, entry.amountCents, entry.movedOn, [entry.note, fund.name, entry.accountName, entry.kind === "buy" ? "bought" : "sold"]),
+        })),
+      ),
     ];
     return all.filter((hit) => hit.score > 0).sort((a, b) => b.score - a.score || (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
-  }, [query, expenses.data, incomes.data, lent.data, borrowed.data]);
+  }, [query, expenses.data, incomes.data, lent.data, borrowed.data, funds.data]);
 
-  const counts: Record<Kind | "all", number> = { all: hits.length, expense: 0, income: 0, owed: 0, owe: 0 };
+  const counts: Record<Kind | "all", number> = { all: hits.length, expense: 0, income: 0, owed: 0, owe: 0, fund: 0 };
   for (const hit of hits) counts[hit.kind] += 1;
   const shown = hits.filter((hit) => kind === "all" || hit.kind === kind);
-  const loading = !expenses.data || !incomes.data || !lent.data || !borrowed.data;
-  const error = expenses.error || incomes.error || lent.error || borrowed.error;
+  const loading = !expenses.data || !incomes.data || !lent.data || !borrowed.data || !funds.data;
+  const error = expenses.error || incomes.error || lent.error || borrowed.error || funds.error;
 
   return (
     <div className="page">
-      <PageHeader back="/books" title="Search" lede="Find any expense, income, or money lent or borrowed." />
+      <PageHeader back="/books" title="Search" lede="Find any expense, income, investment, or money lent or borrowed." />
       <label className="search-box">
         <Icon name="search" />
         <input

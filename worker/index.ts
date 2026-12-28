@@ -28,6 +28,7 @@ import payableInterestSql from "../migrations/0026_payable_interest.sql?raw";
 import documentsSql from "../migrations/0027_documents.sql?raw";
 import accountsSql from "../migrations/0028_accounts.sql?raw";
 import lentFromSql from "../migrations/0029_lent_from.sql?raw";
+import fundsSql from "../migrations/0030_mutual_funds.sql?raw";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
@@ -38,6 +39,7 @@ import { billsNeedingAction, chargingStats, registerStation } from "./station";
 import { registerReceivables } from "./receivables";
 import { accountForMethod, entryAccountSql, registerAccounts } from "./accounts";
 import { registerCash } from "./cash";
+import { registerFunds } from "./funds";
 import { registerDocuments } from "./documents";
 import { registerPayables } from "./payables";
 import {
@@ -128,6 +130,7 @@ function ensureDb(db: BookDb): Promise<void> {
       .then(() => applyScript(db, documentsSql))
       .then(() => applyScript(db, accountsSql))
       .then(() => applyScript(db, lentFromSql))
+      .then(() => applyScript(db, fundsSql))
       .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
@@ -910,6 +913,7 @@ registerStation(app);
 registerReceivables(app);
 registerAccounts(app);
 registerCash(app);
+registerFunds(app);
 registerPayables(app);
 registerDocuments(app);
 

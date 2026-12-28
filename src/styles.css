@@ -6535,6 +6535,10 @@ b.owed {
 .donut-arc.cash { stroke: var(--saffron); }
 
 .fin-dot.cash { background: var(--saffron); }
+.fin-dot.fund,
+.fin-seg.fund,
+.worth-bar i.fund,
+.worth-chart i.fund { background: #3d6b8c; }
 
 .cash-head-actions,
 .cash-actions {
@@ -6827,6 +6831,7 @@ b.owed {
 .worth-chart-plot i.owed { background: var(--navy); }
 .worth-chart-plot i.out { background: #f09890; }
 .worth-chart-plot i.spend { background: #c9847a; }
+.worth-chart-plot i.fund { background: #3d6b8c; }
 
 .worth-chart-col b {
   max-width: 100%;

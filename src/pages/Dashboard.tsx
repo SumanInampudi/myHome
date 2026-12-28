@@ -21,10 +21,15 @@ type CashSummary = {
   accounts?: Account[];
 };
 
+type FundsSummary = {
+  investedCents: number;
+};
+
 type OverviewData = {
   cash: CashSummary;
   receivables: ReceivablesSummary;
   payables: PayablesSummary;
+  funds: FundsSummary;
 };
 
 function share(value: number, total: number): number {
@@ -39,12 +44,13 @@ function barHeight(value: number, max: number): string {
 
 export function Dashboard() {
   const { data, error, loading, reload } = useLoad<OverviewData>(async () => {
-    const [cash, receivables, payables] = await Promise.all([
+    const [cash, receivables, payables, funds] = await Promise.all([
       api<CashSummary>("/api/cash"),
       api<ReceivablesSummary>("/api/receivables"),
       api<PayablesSummary>("/api/payables"),
+      api<FundsSummary>("/api/funds"),
     ]);
-    return { cash, receivables, payables };
+    return { cash, receivables, payables, funds };
   });
   const documentAlerts = useDocumentAlerts();
   useTitle("Overview · My Pocket");
@@ -64,17 +70,20 @@ export function Dashboard() {
   const owedCents = data.receivables.totalOwedCents;
   const oweCents = data.payables.totalDueCents;
   const expensesCents = data.cash.expensesCents;
+  const investedCents = data.funds.investedCents;
   const banks = banksOf(data.cash.accounts ?? []);
   const bankHeld = Math.max(bankCents, 0);
   const cashHeld = Math.max(cashCents, 0);
-  const haveCents = bankHeld + cashHeld + owedCents;
+  const investedHeld = Math.max(investedCents, 0);
+  const haveCents = bankHeld + cashHeld + investedHeld + owedCents;
   const scaleMax = Math.max(haveCents, oweCents, 1);
-  const netCents = bankCents + cashCents;
+  const netCents = bankCents + cashCents + investedCents;
   const afterSettleCents = netCents - oweCents;
-  const chartMax = Math.max(Math.abs(bankCents), Math.abs(cashCents), Math.abs(owedCents), Math.abs(oweCents), Math.abs(expensesCents), 1);
+  const chartMax = Math.max(Math.abs(bankCents), Math.abs(cashCents), Math.abs(investedCents), Math.abs(owedCents), Math.abs(oweCents), Math.abs(expensesCents), 1);
   const chartBars = [
     { label: "Bank", cents: bankCents, tone: "in" },
     { label: "Cash", cents: cashCents, tone: "cash" },
+    { label: "Funds", cents: investedCents, tone: "fund" },
     { label: "Owed", cents: owedCents, tone: "owed" },
     { label: "I owe", cents: oweCents, tone: "out" },
     { label: "Spent", cents: expensesCents, tone: "spend" },
@@ -87,7 +96,7 @@ export function Dashboard() {
       </header>
 
       <section className="worth-card" aria-label="Financial overview">
-        <div className="worth-chart" role="img" aria-label="Bar chart of bank, cash, owed to me, I owe, and expenses">
+        <div className="worth-chart" role="img" aria-label="Bar chart of bank, cash, investments, owed to me, I owe, and expenses">
           {chartBars.map((bar) => (
             <div key={bar.label} className="worth-chart-col">
               <span className="worth-chart-plot" aria-hidden="true">
@@ -102,7 +111,7 @@ export function Dashboard() {
         <div className="worth-hero">
           <span>Net</span>
           <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
-          <small>Bank + Cash</small>
+          <small>Bank + Cash + Investments</small>
           <p className="worth-after">
             After I settle
             <b className={afterSettleCents < 0 ? "out" : "in"}>{money(afterSettleCents)}</b>
@@ -114,6 +123,7 @@ export function Dashboard() {
           <div className="worth-bar" aria-hidden="true">
             {bankHeld > 0 ? <i className="in" style={{ width: `${share(bankHeld, haveCents)}%` }} /> : null}
             {cashHeld > 0 ? <i className="cash" style={{ width: `${share(cashHeld, haveCents)}%` }} /> : null}
+            {investedHeld > 0 ? <i className="fund" style={{ width: `${share(investedHeld, haveCents)}%` }} /> : null}
             {owedCents > 0 ? <i className="owed" style={{ width: `${share(owedCents, haveCents)}%` }} /> : null}
           </div>
           <Link to="/books/cash" className="worth-row">
@@ -131,6 +141,10 @@ export function Dashboard() {
           <Link to="/books/cash?account=cash" className="worth-row">
             <span><i className="fin-dot cash" /> Cash</span>
             <strong className={cashCents < 0 ? "out" : undefined}>{money(cashCents)}</strong>
+          </Link>
+          <Link to="/books/investments" className="worth-row">
+            <span><i className="fin-dot fund" /> Investments</span>
+            <strong>{money(investedCents)}</strong>
           </Link>
           <Link to="/books/receivables" className="worth-row">
             <span><i className="fin-dot owed" /> Owed to me</span>

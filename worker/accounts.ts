@@ -62,6 +62,8 @@ export async function accountBalances(db: BookDb): Promise<{ openingOn: string |
     `SELECT lent_from AS account, -SUM(amount_cents) AS total FROM receivables WHERE lent_on >= ? AND lent_from IS NOT NULL GROUP BY account`,
     `SELECT to_account AS account, SUM(amount_cents) AS total FROM cash_movements WHERE moved_on >= ? GROUP BY account`,
     `SELECT from_account AS account, -SUM(amount_cents) AS total FROM cash_movements WHERE moved_on >= ? GROUP BY account`,
+    `SELECT account_id AS account, -SUM(amount_cents) AS total FROM fund_entries WHERE kind = 'buy' AND account_id IS NOT NULL AND moved_on >= ? GROUP BY account`,
+    `SELECT account_id AS account, SUM(amount_cents) AS total FROM fund_entries WHERE kind = 'sell' AND account_id IS NOT NULL AND moved_on >= ? GROUP BY account`,
   ];
   const groups = await Promise.all(sums.map((sql) => db.prepare(sql).bind(from).all<{ account: string; total: number }>()));
   const moved = new Map<string, number>();
@@ -103,9 +105,10 @@ async function entriesIn(db: BookDb, id: string): Promise<number> {
             + (SELECT COUNT(*) FROM payable_payments WHERE paid_from = ?)
             + (SELECT COUNT(*) FROM receivable_payments WHERE account_id = ?)
             + (SELECT COUNT(*) FROM receivables WHERE lent_from = ?)
-            + (SELECT COUNT(*) FROM cash_movements WHERE from_account = ? OR to_account = ?) AS n`,
+            + (SELECT COUNT(*) FROM cash_movements WHERE from_account = ? OR to_account = ?)
+            + (SELECT COUNT(*) FROM fund_entries WHERE account_id = ?) AS n`,
     )
-    .bind(id, id, id, id, id, id, id, id)
+    .bind(id, id, id, id, id, id, id, id, id)
     .first<{ n: number }>();
   return Number(row?.n ?? 0);
 }
