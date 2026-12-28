@@ -37,9 +37,36 @@ function share(value: number, total: number): number {
   return (value / total) * 100;
 }
 
-function barHeight(value: number, max: number): string {
-  if (max <= 0 || value === 0) return "0%";
-  return `${Math.max(6, (Math.abs(value) / max) * 100)}%`;
+const BANK_TONES = ["in", "bank-b", "bank-c"];
+
+function ShareRow({
+  to,
+  label,
+  cents,
+  tone,
+  held,
+  total,
+  valueClass,
+}: {
+  to: string;
+  label: string;
+  cents: number;
+  tone: string;
+  held: number;
+  total: number;
+  valueClass?: string;
+}) {
+  return (
+    <Link to={to} className="worth-row worth-share">
+      <span>
+        <i className={`fin-dot ${tone}`} /> {label}
+      </span>
+      <strong className={valueClass ?? (cents < 0 ? "out" : undefined)}>{money(cents)}</strong>
+      <i className="worth-share-track" aria-hidden="true">
+        <i className={tone} style={{ width: `${share(held, total)}%` }} />
+      </i>
+    </Link>
+  );
 }
 
 export function Dashboard() {
@@ -79,15 +106,6 @@ export function Dashboard() {
   const scaleMax = Math.max(haveCents, oweCents, 1);
   const netCents = bankCents + cashCents + investedCents;
   const afterSettleCents = netCents - oweCents;
-  const chartMax = Math.max(Math.abs(bankCents), Math.abs(cashCents), Math.abs(investedCents), Math.abs(owedCents), Math.abs(oweCents), Math.abs(expensesCents), 1);
-  const chartBars = [
-    { label: "Bank", cents: bankCents, tone: "in" },
-    { label: "Cash", cents: cashCents, tone: "cash" },
-    { label: "Funds", cents: investedCents, tone: "fund" },
-    { label: "Owed", cents: owedCents, tone: "owed" },
-    { label: "I owe", cents: oweCents, tone: "out" },
-    { label: "Spent", cents: expensesCents, tone: "spend" },
-  ];
 
   return (
     <div className="page overview-page">
@@ -96,18 +114,6 @@ export function Dashboard() {
       </header>
 
       <section className="worth-card" aria-label="Financial overview">
-        <div className="worth-chart" role="img" aria-label="Bar chart of bank, cash, investments, owed to me, I owe, and expenses">
-          {chartBars.map((bar) => (
-            <div key={bar.label} className="worth-chart-col">
-              <span className="worth-chart-plot" aria-hidden="true">
-                <i className={bar.tone} style={{ height: barHeight(bar.cents, chartMax) }} />
-              </span>
-              <b>{money(bar.cents)}</b>
-              <span>{bar.label}</span>
-            </div>
-          ))}
-        </div>
-
         <div className="worth-hero">
           <span>Net</span>
           <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
@@ -121,35 +127,34 @@ export function Dashboard() {
         <div className="worth-block">
           <p className="worth-kicker">What you have</p>
           <div className="worth-bar" aria-hidden="true">
-            {bankHeld > 0 ? <i className="in" style={{ width: `${share(bankHeld, haveCents)}%` }} /> : null}
+            {banks.map((bank, index) =>
+              bank.balanceCents > 0 ? (
+                <i key={bank.id} className={BANK_TONES[index % BANK_TONES.length]} style={{ width: `${share(bank.balanceCents, haveCents)}%` }} />
+              ) : null,
+            )}
+            {banks.length === 0 && bankHeld > 0 ? <i className="in" style={{ width: `${share(bankHeld, haveCents)}%` }} /> : null}
             {cashHeld > 0 ? <i className="cash" style={{ width: `${share(cashHeld, haveCents)}%` }} /> : null}
             {investedHeld > 0 ? <i className="fund" style={{ width: `${share(investedHeld, haveCents)}%` }} /> : null}
             {owedCents > 0 ? <i className="owed" style={{ width: `${share(owedCents, haveCents)}%` }} /> : null}
           </div>
-          <Link to="/books/cash" className="worth-row">
-            <span><i className="fin-dot in" /> Bank</span>
-            <strong className={bankCents < 0 ? "out" : "in"}>{money(bankCents)}</strong>
-          </Link>
-          {banks.length > 1
-            ? banks.map((bank) => (
-                <Link key={bank.id} to={`/books/cash?account=${encodeURIComponent(bank.id)}`} className="worth-row worth-sub">
-                  <span>{bank.name}</span>
-                  <strong className={bank.balanceCents < 0 ? "out" : undefined}>{money(bank.balanceCents)}</strong>
-                </Link>
+          {banks.length > 0
+            ? banks.map((bank, index) => (
+                <ShareRow
+                  key={bank.id}
+                  to={`/books/cash?account=${encodeURIComponent(bank.id)}`}
+                  label={bank.name}
+                  cents={bank.balanceCents}
+                  tone={BANK_TONES[index % BANK_TONES.length]}
+                  held={Math.max(bank.balanceCents, 0)}
+                  total={haveCents}
+                />
               ))
-            : null}
-          <Link to="/books/cash?account=cash" className="worth-row">
-            <span><i className="fin-dot cash" /> Cash</span>
-            <strong className={cashCents < 0 ? "out" : undefined}>{money(cashCents)}</strong>
-          </Link>
-          <Link to="/books/investments" className="worth-row">
-            <span><i className="fin-dot fund" /> Investments</span>
-            <strong>{money(investedCents)}</strong>
-          </Link>
-          <Link to="/books/receivables" className="worth-row">
-            <span><i className="fin-dot owed" /> Owed to me</span>
-            <strong className="owed">{money(owedCents)}</strong>
-          </Link>
+            : (
+                <ShareRow to="/books/cash" label="Bank" cents={bankCents} tone="in" held={bankHeld} total={haveCents} valueClass={bankCents < 0 ? "out" : "in"} />
+              )}
+          <ShareRow to="/books/cash?account=cash" label="Cash" cents={cashCents} tone="cash" held={cashHeld} total={haveCents} />
+          <ShareRow to="/books/investments" label="Investments" cents={investedCents} tone="fund" held={investedHeld} total={haveCents} valueClass={undefined} />
+          <ShareRow to="/books/receivables" label="Owed to me" cents={owedCents} tone="owed" held={Math.max(owedCents, 0)} total={haveCents} valueClass="owed" />
         </div>
 
         <div className="worth-block">

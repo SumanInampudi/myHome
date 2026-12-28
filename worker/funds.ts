@@ -13,12 +13,16 @@ type EntryRow = {
   amount_cents: number;
   cost_cents: number;
   account_id: string | null;
+  buy_id: string | null;
   note: string;
+  locked: number;
   created_at: string;
 };
 
-function investedOf(entries: EntryRow[]): number {
-  return entries.reduce((sum, row) => sum + (row.kind === "buy" ? row.cost_cents : -row.cost_cents), 0);
+function soldFrom(entries: EntryRow[], buyId: string, exceptId?: string): number {
+  return entries
+    .filter((row) => row.kind === "sell" && row.buy_id === buyId && row.id !== exceptId)
+    .reduce((sum, row) => sum + row.cost_cents, 0);
 }
 
 async function listFunds(db: BookDb) {
@@ -26,7 +30,7 @@ async function listFunds(db: BookDb) {
   const [funds, entries, accounts] = await Promise.all([
     db.prepare("SELECT id, name FROM mutual_funds ORDER BY name").all<FundRow>(),
     db.prepare(
-      `SELECT id, fund_id, kind, moved_on, amount_cents, cost_cents, account_id, note, created_at
+      `SELECT id, fund_id, kind, moved_on, amount_cents, cost_cents, account_id, buy_id, note, COALESCE(locked, 0) AS locked, created_at
        FROM fund_entries
        ORDER BY moved_on DESC, created_at DESC`,
     ).all<EntryRow>(),
@@ -41,21 +45,28 @@ async function listFunds(db: BookDb) {
   }
   const list = funds.results.map((fund) => {
     const rows = byFund.get(fund.id) ?? [];
-    return {
-      id: fund.id,
-      name: fund.name,
-      investedCents: investedOf(rows),
-      entries: rows.map((row) => ({
+    const entriesOut = rows.map((row) => {
+      const soldCents = row.kind === "buy" ? soldFrom(rows, row.id) : 0;
+      return {
         id: row.id,
         kind: row.kind,
         movedOn: row.moved_on,
         amountCents: row.amount_cents,
         costCents: row.cost_cents,
+        remainingCents: row.kind === "buy" ? row.cost_cents - soldCents : 0,
         accountId: row.account_id,
         accountName: row.account_id ? (names.get(row.account_id) ?? "Removed account") : null,
+        buyId: row.buy_id,
         note: row.note,
+        locked: Number(row.locked) === 1,
         beforeBooks: Boolean(openingOn && row.moved_on < openingOn),
-      })),
+      };
+    });
+    return {
+      id: fund.id,
+      name: fund.name,
+      investedCents: entriesOut.reduce((sum, row) => sum + (row.kind === "buy" ? row.remainingCents : 0), 0),
+      entries: entriesOut,
     };
   });
   return {
@@ -79,14 +90,51 @@ async function fundIdFor(db: BookDb, body: Record<string, unknown>): Promise<str
   return id;
 }
 
-async function remainingCost(db: BookDb, fundId: string, exceptId?: string): Promise<number> {
+async function entriesOf(db: BookDb, fundId: string): Promise<EntryRow[]> {
   const { results } = await db
-    .prepare("SELECT id, kind, cost_cents FROM fund_entries WHERE fund_id = ?")
+    .prepare(
+      `SELECT id, fund_id, kind, moved_on, amount_cents, cost_cents, account_id, buy_id, note, COALESCE(locked, 0) AS locked, created_at
+       FROM fund_entries WHERE fund_id = ?`,
+    )
     .bind(fundId)
-    .all<{ id: string; kind: "buy" | "sell"; cost_cents: number }>();
-  return results
-    .filter((row) => row.id !== exceptId)
-    .reduce((sum, row) => sum + (row.kind === "buy" ? row.cost_cents : -row.cost_cents), 0);
+    .all<EntryRow>();
+  return results;
+}
+
+async function readEntry(db: BookDb, body: Record<string, unknown>, existing?: EntryRow) {
+  const kind = existing?.kind ?? (body.kind === "sell" ? "sell" : body.kind === "buy" ? "buy" : "");
+  if (!kind) throw new InputError("Choose buy or sell.");
+  const movedOn = day(body.movedOn, "date");
+  const amount = moneyCents(body.amount);
+  const note = noteOf(body.note);
+  const openingOn = await openingDay(db);
+  const beforeBooks = Boolean(openingOn && movedOn < openingOn);
+  if (kind === "sell" && beforeBooks) throw new InputError("Record a sale on or after the opening date.");
+
+  const fundId = existing?.fund_id ?? (await fundIdFor(db, body));
+  let cost = amount;
+  let accountId: string | null = null;
+  let buyId: string | null = null;
+
+  if (kind === "sell") {
+    buyId = typeof body.buyId === "string" && body.buyId.trim() ? body.buyId.trim() : existing?.buy_id ?? "";
+    if (!buyId) throw new InputError("Choose which investment you are selling.");
+    const rows = await entriesOf(db, fundId);
+    const buy = rows.find((row) => row.id === buyId && row.kind === "buy");
+    if (!buy) throw new InputError("That investment is no longer here.");
+    cost = body.cost === undefined || body.cost === null || body.cost === "" ? amount : moneyCents(body.cost);
+    const left = buy.cost_cents - soldFrom(rows, buy.id, existing?.id);
+    if (cost > left) throw new InputError("That is more than the amount still invested in this line.");
+    accountId = (await mustAccount(db, body.accountId, "which account received the money")).id;
+  } else {
+    if (!beforeBooks) accountId = (await mustAccount(db, body.accountId, "which account paid")).id;
+    if (existing) {
+      const sold = soldFrom(await entriesOf(db, fundId), existing.id);
+      if (amount < sold) throw new InputError("This line already has sales. The invested amount cannot be less than what was sold.");
+    }
+  }
+
+  return { fundId, kind, movedOn, amount, cost, accountId, buyId, note };
 }
 
 export function registerFunds(app: Hono<AppEnv>): void {
@@ -94,46 +142,63 @@ export function registerFunds(app: Hono<AppEnv>): void {
 
   app.post("/api/funds/entries", async (c) => {
     const db = c.get("db");
-    const body = await jsonObject(c.req.raw);
-    const kind = body.kind === "sell" ? "sell" : body.kind === "buy" ? "buy" : "";
-    if (!kind) throw new InputError("Choose buy or sell.");
-    const movedOn = day(body.movedOn, "date");
-    const amount = moneyCents(body.amount);
-    const note = noteOf(body.note);
-    const openingOn = await openingDay(db);
-    const beforeBooks = Boolean(openingOn && movedOn < openingOn);
-    if (kind === "sell" && beforeBooks) throw new InputError("Record a sale on or after the opening date.");
-
-    const fundId = await fundIdFor(db, body);
-    let cost = amount;
-    let accountId: string | null = null;
-    if (kind === "sell") {
-      cost = body.cost === undefined || body.cost === null || body.cost === "" ? amount : moneyCents(body.cost);
-      const left = await remainingCost(db, fundId);
-      if (cost > left) throw new InputError("That is more than the amount still invested in this fund.");
-      accountId = (await mustAccount(db, body.accountId, "which account received the money")).id;
-    } else if (!beforeBooks) {
-      accountId = (await mustAccount(db, body.accountId, "which account paid")).id;
-    }
-
+    const input = await readEntry(db, await jsonObject(c.req.raw));
     const id = crypto.randomUUID();
     await db
       .prepare(
-        `INSERT INTO fund_entries (id, fund_id, kind, moved_on, amount_cents, cost_cents, account_id, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO fund_entries (id, fund_id, kind, moved_on, amount_cents, cost_cents, account_id, buy_id, note, locked, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
       )
-      .bind(id, fundId, kind, movedOn, amount, cost, accountId, note, new Date().toISOString())
+      .bind(id, input.fundId, input.kind, input.movedOn, input.amount, input.cost, input.accountId, input.buyId, input.note, new Date().toISOString())
       .run();
+    return c.json(await listFunds(db));
+  });
+
+  app.patch("/api/funds/entries/:id", async (c) => {
+    const db = c.get("db");
+    const id = c.req.param("id");
+    const existing = await db
+      .prepare(
+        `SELECT id, fund_id, kind, moved_on, amount_cents, cost_cents, account_id, buy_id, note, COALESCE(locked, 0) AS locked, created_at
+         FROM fund_entries WHERE id = ?`,
+      )
+      .bind(id)
+      .first<EntryRow>();
+    if (!existing) throw new InputError("That entry is no longer here.", 404);
+    if (Number(existing.locked) === 1) throw new InputError("That investment is locked and cannot be changed.");
+    const input = await readEntry(db, await jsonObject(c.req.raw), existing);
+    await db
+      .prepare(
+        `UPDATE fund_entries
+         SET moved_on = ?, amount_cents = ?, cost_cents = ?, account_id = ?, note = ?
+         WHERE id = ?`,
+      )
+      .bind(input.movedOn, input.amount, input.cost, input.accountId, input.note, id)
+      .run();
+    return c.json(await listFunds(db));
+  });
+
+  app.post("/api/funds/entries/:id/lock", async (c) => {
+    const db = c.get("db");
+    const id = c.req.param("id");
+    const row = await db.prepare("SELECT id, COALESCE(locked, 0) AS locked FROM fund_entries WHERE id = ?").bind(id).first<{ id: string; locked: number }>();
+    if (!row) throw new InputError("That entry is no longer here.", 404);
+    if (Number(row.locked) !== 1) await db.prepare("UPDATE fund_entries SET locked = 1 WHERE id = ?").bind(id).run();
     return c.json(await listFunds(db));
   });
 
   app.delete("/api/funds/entries/:id", async (c) => {
     const db = c.get("db");
     const id = c.req.param("id");
-    const row = await db.prepare("SELECT id, fund_id, kind FROM fund_entries WHERE id = ?").bind(id).first<{ id: string; fund_id: string; kind: "buy" | "sell" }>();
+    const row = await db
+      .prepare("SELECT id, fund_id, kind, COALESCE(locked, 0) AS locked FROM fund_entries WHERE id = ?")
+      .bind(id)
+      .first<{ id: string; fund_id: string; kind: "buy" | "sell"; locked: number }>();
     if (!row) throw new InputError("That entry is no longer here.", 404);
-    if (row.kind === "buy" && (await remainingCost(db, row.fund_id, id)) < 0) {
-      throw new InputError("Remove the sales on this fund first.");
+    if (Number(row.locked) === 1) throw new InputError("That investment is locked and cannot be deleted.");
+    if (row.kind === "buy") {
+      const sale = await db.prepare("SELECT id FROM fund_entries WHERE buy_id = ? LIMIT 1").bind(id).first();
+      if (sale) throw new InputError("Remove the sales on this line first.");
     }
     await db.prepare("DELETE FROM fund_entries WHERE id = ?").bind(id).run();
     const left = await db.prepare("SELECT COUNT(*) AS n FROM fund_entries WHERE fund_id = ?").bind(row.fund_id).first<{ n: number }>();

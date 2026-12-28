@@ -6900,6 +6900,39 @@ b.owed {
 
 .worth-row strong.owed { color: var(--navy); }
 
+.worth-row.worth-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+}
+
+.worth-share-track {
+  grid-column: 1 / -1;
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+
+.worth-share-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.worth-share-track i.in,
+.fin-dot.in { background: var(--lime); }
+.worth-share-track i.bank-b,
+.fin-dot.bank-b,
+.worth-bar i.bank-b { background: #5f9e78; }
+.worth-share-track i.bank-c,
+.fin-dot.bank-c,
+.worth-bar i.bank-c { background: #2f6f8f; }
+.worth-share-track i.cash { background: var(--saffron); }
+.worth-share-track i.fund { background: #3d6b8c; }
+.worth-share-track i.owed { background: var(--navy); }
+
 .expense-row { margin-top: 0; }
 
 .theme-picker {
