@@ -5,7 +5,6 @@ import { Avatar, ProfilePhoto } from "./Avatar";
 import { formatDateShort, setAmountsHidden, todayISO } from "../format";
 import { useAmountsHidden } from "../hideAmounts";
 import { PhoneNav } from "./PhoneNav";
-import { ThemePicker } from "./ThemePicker";
 import { Icon } from "./ui";
 import { BrandMark } from "./ui/BrandMark";
 
@@ -92,7 +91,6 @@ export function Shell({ children }: { children: ReactNode }) {
             <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh" onClick={() => window.location.reload()}>
               <Icon name="refresh" />
             </button>
-            <ThemePicker />
             <AccountMenu />
           </div>
         </div>

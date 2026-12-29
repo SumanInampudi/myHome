@@ -106,18 +106,11 @@ html[data-theme="dark"] .phone-tabs {
 }
 
 .amounts-toggle.on { color: var(--lime); }
-@media (max-width: 480px) {
-  .phone-top { flex-wrap: nowrap; gap: 6px; }
-  .header-tools { gap: 2px; flex: none; }
-  .header-date { display: none; }
+@media (max-width: 430px) {
+  .header-tools { gap: 4px; }
 }
 @media (max-width: 360px) {
-  .phone-top { padding-left: 8px; padding-right: 8px; }
-  .header-tools { gap: 0; }
-  .header-tools .icon-btn { width: 28px; }
-  .banner-brand { gap: 6px; }
-  .banner-brand-text b { font-size: 16px; }
-  .banner-brand-text small { font-size: 9px; letter-spacing: 0.02em; }
+  .header-date { display: none; }
 }
 
 /* Overview balance card */
