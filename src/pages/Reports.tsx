@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { getSettings } from "../settings";
 import { DayTransactions } from "../components/reports/DayTransactions";
 import { ExpenseReports } from "../components/reports/ExpenseReports";
 import { PeriodPicker, periodBounds, type PeriodId } from "../components/reports/PeriodPicker";
@@ -30,7 +31,7 @@ function menuFromView(view: string | null): ReportMenu {
 export function Reports() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [menu, setMenu] = useState<ReportMenu>(() => menuFromView(searchParams.get("view")));
-  const [period, setPeriod] = useState<PeriodId>("week");
+  const [period, setPeriod] = useState<PeriodId>(() => getSettings().reportPeriod);
   const [from, setFrom] = useState(monthStartISO);
   const [to, setTo] = useState(todayISO);
 

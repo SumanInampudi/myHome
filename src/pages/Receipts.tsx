@@ -1,3 +1,4 @@
+import { PersonName } from "../components/Avatar";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -94,7 +95,7 @@ export function Receipts() {
             return (
               <PeekRow
                 key={`${tile.kind}-${tile.id}`}
-                title={tile.kind === "expense" ? <CategoryLabel name={tile.label} /> : tile.label}
+                title={tile.kind === "expense" ? <CategoryLabel name={tile.label} /> : <PersonName name={tile.label} />}
                 meta={tile.receipts.length > 1 ? `${receiptCountLabel(tile.receipts.length)} · ${tile.receipts.map((receipt) => receipt.name).join(", ")}` : tile.receiptName || "No receipt"}
                 value={money(tile.amountCents)}
                 lead={
@@ -126,7 +127,7 @@ export function Receipts() {
               rows={[
                 { label: "Date", value: formatDateLong(detail.date) },
                 { label: "Kind", value: detail.kind === "investment" ? "Investment" : "Expense" },
-                { label: "Name", value: detail.kind === "expense" ? <CategoryLabel name={detail.label} /> : detail.label },
+                { label: "Name", value: detail.kind === "expense" ? <CategoryLabel name={detail.label} /> : <PersonName name={detail.label} /> },
                 { label: "Note", value: detail.note || "—" },
                 {
                   label: "Entry",

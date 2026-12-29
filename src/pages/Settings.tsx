@@ -1,0 +1,409 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { api, errorMessage } from "../api";
+import { useAuth } from "../auth";
+import { banksOf, cardsOf, type AccountList } from "../accounts";
+import { ProfilePhoto } from "../components/Avatar";
+import { CategoryBadge } from "../components/NamedLabel";
+import { TAB_CHOICES } from "../components/PhoneNav";
+import { Banner, Button, Field, Icon, PageHeader, Panel, useTitle } from "../components/ui";
+import { askConfirm } from "../confirm";
+import { formatIndianMoneyInput, groupIndianDigits, money } from "../format";
+import {
+  CARD_REMINDER_DAYS,
+  DEFAULT_QUICK_AMOUNTS,
+  DEFAULT_SETTINGS,
+  DEFAULT_TABS,
+  MAX_FAVORITES,
+  REMINDER_DAYS,
+  REPORT_PERIODS,
+  START_PAGES,
+  TEXT_SIZES,
+  updateSettings,
+  useSaveState,
+  useSettings,
+  type Settings as SettingsValue,
+} from "../settings";
+import { PALETTES, useTheme } from "../theme";
+import type { NamedOption } from "../types";
+import { useLoad } from "../useLoad";
+import { PasswordForm } from "./Password";
+
+const TEXT_LABELS: Record<SettingsValue["textSize"], string> = { small: "Small", normal: "Normal", large: "Large", xlarge: "Extra large" };
+const PERIOD_LABELS: Record<SettingsValue["reportPeriod"], string> = { week: "This week", month: "This month", year: "This year", all: "All time" };
+function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} className="setting-toggle" onClick={() => onChange(!checked)}>
+      <span>
+        <b>{label}</b>
+        {hint ? <small>{hint}</small> : null}
+      </span>
+      <i aria-hidden="true" />
+    </button>
+  );
+}
+
+function Group({ label, hint, action, children }: { label: string; hint?: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="setting-group" role="group" aria-label={label}>
+      <div className="setting-group-head">
+        <span>{label}</span>
+        {action}
+      </div>
+      {hint ? <small>{hint}</small> : null}
+      {children}
+    </div>
+  );
+}
+
+function Choice<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (next: T) => void }) {
+  return (
+    <Field label={label}>
+      <select value={String(value)} onChange={(event) => onChange(options.find((option) => String(option.id) === event.target.value)?.id ?? value)}>
+        {options.map((option) => (
+          <option key={String(option.id)} value={String(option.id)}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+function QuickAmounts({ values }: { values: number[] }) {
+  const fill = (list: number[]) => [0, 1, 2, 3].map((index) => (list[index] ? String(list[index]) : ""));
+  const [draft, setDraft] = useState(() => fill(values));
+  const key = values.join(",");
+
+  useEffect(() => {
+    setDraft(fill(key.split(",").map(Number)));
+  }, [key]);
+
+  function commit() {
+    const next = [...new Set(draft.map(Number).filter((n) => n > 0))];
+    if (!next.length) {
+      setDraft(fill(values));
+      return;
+    }
+    if (next.join(",") !== key) updateSettings({ quickAmounts: next });
+    else setDraft(fill(values));
+  }
+
+  return (
+    <Group
+      label="Quick amounts"
+      hint="The four amount buttons on the expense form."
+      action={
+        key !== DEFAULT_QUICK_AMOUNTS.join(",") ? (
+          <button type="button" className="setting-reset" onClick={() => updateSettings({ quickAmounts: DEFAULT_QUICK_AMOUNTS })}>
+            Reset
+          </button>
+        ) : null
+      }
+    >
+      <div className="setting-amounts">
+        {draft.map((value, index) => (
+          <label key={index}>
+            <span aria-hidden="true">₹</span>
+            <input
+              inputMode="numeric"
+              aria-label={`Quick amount ${index + 1}`}
+              value={formatIndianMoneyInput(value)}
+              onChange={(event) => {
+                const digits = event.target.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 7);
+                setDraft((current) => current.map((item, at) => (at === index ? digits : item)));
+              }}
+              onFocus={(event) => event.currentTarget.select()}
+              onBlur={commit}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+            />
+          </label>
+        ))}
+      </div>
+    </Group>
+  );
+}
+
+export function Settings() {
+  const { user } = useAuth();
+  const settings = useSettings();
+  const save = useSaveState();
+  const { palette, setPalette } = useTheme();
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [deviceNote, setDeviceNote] = useState("");
+  const [deviceError, setDeviceError] = useState("");
+  const [ending, setEnding] = useState(false);
+  useTitle("Settings · My Pocket");
+
+  const { data, error } = useLoad(async () => {
+    const [categories, payments, list] = await Promise.all([
+      api<{ categories: NamedOption[] }>("/api/expense-categories"),
+      api<{ paymentMethods: NamedOption[] }>("/api/payment-methods"),
+      api<AccountList>("/api/accounts"),
+    ]);
+    return {
+      categories: [...categories.categories].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" })),
+      payments: payments.paymentMethods,
+      accounts: [...banksOf(list.accounts), ...cardsOf(list.accounts)],
+    };
+  });
+
+  const payments = data?.payments ?? [];
+  const categories = data?.categories ?? [];
+  const accounts = data?.accounts ?? [];
+  const favorites = settings.favoriteTypes.filter((id) => categories.some((category) => category.id === id));
+  const paymentId = payments.some((method) => method.id === settings.paymentMethodId) ? settings.paymentMethodId : "";
+  const accountId = accounts.some((account) => account.id === settings.accountId) ? settings.accountId : "";
+
+  function toggleFavorite(id: string) {
+    const next = favorites.includes(id) ? favorites.filter((item) => item !== id) : [...favorites, id];
+    updateSettings({ favoriteTypes: next });
+  }
+
+  function setTab(index: number, to: string) {
+    const next = [...settings.tabs];
+    const other = next.indexOf(to);
+    if (other >= 0) next[other] = next[index];
+    next[index] = to;
+    updateSettings({ tabs: next });
+  }
+
+  async function signOutOthers() {
+    const ok = await askConfirm({
+      title: "Sign out of other devices",
+      message: "Every other phone or computer signed in to your account will need to sign in again. This device stays signed in.",
+      confirmLabel: "Sign out others",
+      danger: true,
+    });
+    if (!ok) return;
+    setDeviceNote("");
+    setDeviceError("");
+    setEnding(true);
+    try {
+      const { ended } = await api<{ ended: number }>("/api/profile/sign-out-others", { method: "POST", body: "{}" });
+      setDeviceNote(ended === 0 ? "No other devices were signed in." : `Signed out of ${groupIndianDigits(String(ended))} other ${ended === 1 ? "session" : "sessions"}.`);
+    } catch (err) {
+      setDeviceError(errorMessage(err, "Could not sign out other devices."));
+    } finally {
+      setEnding(false);
+    }
+  }
+
+  async function resetAll() {
+    const ok = await askConfirm({
+      title: "Reset settings",
+      message: "Put all of your personal settings back to how My Pocket started?",
+      confirmLabel: "Reset settings",
+    });
+    if (!ok) return;
+    setPalette("flag");
+    updateSettings({ ...DEFAULT_SETTINGS, palette: "flag" });
+  }
+
+  return (
+    <div className="page settings-page">
+      <PageHeader
+        back="/books"
+        eyebrow={user?.name ?? "Account"}
+        title="Settings"
+        lede="These choices are saved to your account and follow you to any device you sign in on."
+        action={
+          <span className={`setting-status ${save.status}`} role="status">
+            {save.status === "saving" ? "Saving…" : save.status === "saved" ? (
+              <>
+                <Icon name="check" /> Saved
+              </>
+            ) : null}
+          </span>
+        }
+      />
+      {save.status === "error" ? <Banner tone="error">{save.error}</Banner> : null}
+      {error ? <Banner tone="error">{error}</Banner> : null}
+
+      <div className="settings-grid">
+        <div className="settings-col">
+          <Panel title="Profile">
+            <div className="settings-profile">
+              <ProfilePhoto />
+              <div className="settings-profile-who">
+                <b>{user?.name}</b>
+                <span>{user?.email}</span>
+              </div>
+            </div>
+          </Panel>
+
+          <Panel title="Expenses">
+            <div className="setting-list">
+              <Choice
+                label="Default payment method"
+                value={paymentId}
+                options={[{ id: "", label: "None, choose each time" }, ...payments.map((method) => ({ id: method.id, label: method.name }))]}
+                onChange={(paymentMethodId) => updateSettings({ paymentMethodId })}
+              />
+              <QuickAmounts values={settings.quickAmounts} />
+              <Group label="Favorite expense types" hint={`Pick up to ${MAX_FAVORITES}. They show first on the expense form.`}>
+                <div className="setting-chips">
+                  {categories.map((category) => {
+                    const at = favorites.indexOf(category.id);
+                    return (
+                      <button
+                        key={category.id}
+                        type="button"
+                        className={at >= 0 ? "on" : undefined}
+                        aria-pressed={at >= 0}
+                        disabled={at < 0 && favorites.length >= MAX_FAVORITES}
+                        onClick={() => toggleFavorite(category.id)}
+                      >
+                        <CategoryBadge name={category.name} />
+                        {category.name}
+                        {at >= 0 ? <em>{at + 1}</em> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Group>
+              <Toggle label="Start with today’s lines open" checked={settings.linesOpen} onChange={(linesOpen) => updateSettings({ linesOpen })} />
+              {accounts.length > 1 ? (
+                <Choice
+                  label="Default bank or card"
+                  value={accountId}
+                  options={[{ id: "", label: "Last one used" }, ...accounts.map((account) => ({ id: account.id, label: account.kind === "card" ? `${account.name} (card)` : account.name }))]}
+                  onChange={(next) => updateSettings({ accountId: next })}
+                />
+              ) : null}
+            </div>
+          </Panel>
+
+          <Panel title="Page defaults">
+            <div className="setting-list">
+              <Choice label="Reports open on" value={settings.reportPeriod} options={REPORT_PERIODS.map((id) => ({ id, label: PERIOD_LABELS[id] }))} onChange={(reportPeriod) => updateSettings({ reportPeriod })} />
+              <Choice
+                label="Remind me about expiring documents"
+                value={settings.reminderDays}
+                options={REMINDER_DAYS.map((id) => ({ id: id as number, label: `${id} days before` }))}
+                onChange={(reminderDays) => updateSettings({ reminderDays })}
+              />
+              <Choice
+                label="Remind me about credit card payments"
+                value={settings.cardReminderDays}
+                options={CARD_REMINDER_DAYS.map((id) => ({ id: id as number, label: `${id} days before` }))}
+                onChange={(cardReminderDays) => updateSettings({ cardReminderDays })}
+              />
+            </div>
+          </Panel>
+
+          <Panel title="Privacy and account">
+            <div className="setting-list">
+              <Toggle label="Hide amounts when I open My Pocket" hint="Use the eye button at the top to show them." checked={settings.hideOnOpen} onChange={(hideOnOpen) => updateSettings({ hideOnOpen })} />
+              <Group
+                label="Password"
+                hint={passwordOpen ? "There is no reset email, so keep the new one somewhere you can find it." : undefined}
+                action={
+                  <Button size="small" aria-expanded={passwordOpen} onClick={() => setPasswordOpen((open) => !open)}>
+                    <Icon name="lock" /> {passwordOpen ? "Close" : "Change password"}
+                  </Button>
+                }
+              >
+                {passwordOpen ? <PasswordForm /> : null}
+              </Group>
+              <Group
+                label="Other devices"
+                hint="Sign out everywhere else while staying signed in here."
+                action={
+                  <Button size="small" tone="danger" disabled={ending} onClick={() => void signOutOthers()}>
+                    <Icon name="signout" /> {ending ? "Signing out…" : "Sign out others"}
+                  </Button>
+                }
+              >
+                {deviceNote ? <Banner tone="ok">{deviceNote}</Banner> : null}
+                {deviceError ? <Banner tone="error">{deviceError}</Banner> : null}
+              </Group>
+            </div>
+          </Panel>
+        </div>
+        <div className="settings-col">
+          <Panel title="Display">
+            <div className="setting-list">
+              <Group label="Theme" hint={PALETTES.find((option) => option.id === palette)?.name}>
+                <div className="setting-themes">
+                  {PALETTES.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={option.id === palette ? "on" : undefined}
+                      aria-pressed={option.id === palette}
+                      aria-label={option.name}
+                      title={`${option.name}: ${option.note}`}
+                      style={{ background: option.swatch[0], borderColor: option.id === palette ? option.swatch[1] : undefined }}
+                      onClick={() => {
+                        if (settings.palette !== option.id) setPalette(option.id);
+                      }}
+                    >
+                      <i style={{ background: option.swatch[1] }} />
+                      <i style={{ background: option.swatch[2] }} />
+                    </button>
+                  ))}
+                </div>
+              </Group>
+              <Group label="Text size">
+                <div className="setting-segments">
+                  {TEXT_SIZES.map((size) => (
+                    <button key={size} type="button" className={settings.textSize === size ? "on" : undefined} aria-pressed={settings.textSize === size} onClick={() => updateSettings({ textSize: size })}>
+                      {TEXT_LABELS[size]}
+                    </button>
+                  ))}
+                </div>
+              </Group>
+              <Toggle label="Animations" hint="Motion when pages open, amounts change, and entries are saved." checked={settings.animations} onChange={(animations) => updateSettings({ animations })} />
+              <Toggle label="Show paise" hint={`Amounts look like ${money(125050)}.`} checked={settings.showPaise} onChange={(showPaise) => updateSettings({ showPaise })} />
+            </div>
+          </Panel>
+
+          <Panel title="Navigation">
+            <div className="setting-list">
+              <Choice
+                label="Start page"
+                value={settings.startPage}
+                options={START_PAGES.map((page) => ({ id: page.to as string, label: page.label }))}
+                onChange={(startPage) => updateSettings({ startPage })}
+              />
+              <Group
+                label="Phone tab bar"
+                hint="The four tabs along the bottom, next to Menu."
+                action={
+                  settings.tabs.join() !== DEFAULT_TABS.join() ? (
+                    <button type="button" className="setting-reset" onClick={() => updateSettings({ tabs: DEFAULT_TABS })}>
+                      Reset
+                    </button>
+                  ) : null
+                }
+              >
+                <ol className="setting-tabs">
+                  {settings.tabs.map((to, index) => (
+                    <li key={index}>
+                      <Icon name={TAB_CHOICES.find((tab) => tab.to === to)?.icon ?? "home"} />
+                      <select aria-label={`Tab ${index + 1}`} value={to} onChange={(event) => setTab(index, event.target.value)}>
+                        {START_PAGES.map((page) => (
+                          <option key={page.to} value={page.to}>
+                            {page.label}
+                          </option>
+                        ))}
+                      </select>
+                    </li>
+                  ))}
+                </ol>
+              </Group>
+            </div>
+          </Panel>
+        </div>
+      </div>
+
+      <div className="settings-foot">
+        <Button onClick={() => void resetAll()}>
+          <Icon name="refresh" /> Reset all settings
+        </Button>
+      </div>
+    </div>
+  );
+}

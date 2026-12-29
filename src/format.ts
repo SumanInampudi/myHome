@@ -60,7 +60,23 @@ export function withAmountsShown<T>(run: () => T): T {
   }
 }
 
+let showPaise = true;
+
+export function showsPaise(): boolean {
+  return showPaise;
+}
+
+export function setShowPaise(next: boolean): void {
+  if (next === showPaise) return;
+  showPaise = next;
+  hiddenListeners.forEach((listener) => listener());
+}
+
 const masking = () => amountsHidden && !revealing;
+
+function rupees(paise: number): string {
+  return showPaise || revealing ? inr.format(paise / 100) : inrWhole.format(Math.round(paise / 100));
+}
 
 /** Hides rupee amounts written inside a sentence, such as a log entry. */
 export function maskAmounts(text: string): string {
@@ -69,12 +85,12 @@ export function maskAmounts(text: string): string {
 
 /** Always the real amount; pair with maskAmounts when showing it. */
 export function moneyPlain(paise: number): string {
-  return inr.format(paise / 100);
+  return rupees(paise);
 }
 
 /** Stored amounts are paise. One rupee is 100 paise. */
 export function money(paise: number): string {
-  return masking() ? HIDDEN : inr.format(paise / 100);
+  return masking() ? HIDDEN : rupees(paise);
 }
 
 /** Calendar cells: whole rupees, no paise. */

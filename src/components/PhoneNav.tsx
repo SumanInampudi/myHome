@@ -1,3 +1,5 @@
+import { START_PAGES, useSettings } from "../settings";
+import { Avatar } from "./Avatar";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -7,11 +9,23 @@ import { useDocumentAlerts } from "../documentAlerts";
 import { Icon } from "./ui";
 import type { IconName } from "./ui/Icon";
 
-const tabs: { to: string; label: string; icon: IconName; end?: boolean }[] = [
+type Tab = { to: string; label: string; icon: IconName; end?: boolean };
+
+export const TAB_CHOICES: Tab[] = [
   { to: "/books", label: "Home", icon: "home", end: true },
   { to: "/books/expenses", label: "Expenses", icon: "cash" },
   { to: "/books/revenue", label: "Income", icon: "bank" },
   { to: "/books/reports", label: "Reports", icon: "chart" },
+  { to: "/books/cash", label: "Cash", icon: "wallet" },
+  { to: "/books/investments", label: "Invest", icon: "invest" },
+  { to: "/books/receivables", label: "Owed", icon: "labour" },
+  { to: "/books/payables", label: "I owe", icon: "owe" },
+  { to: "/books/bills", label: "Bills", icon: "calendar" },
+  { to: "/books/documents", label: "Docs", icon: "document" },
+  { to: "/books/receipts", label: "Receipts", icon: "paperclip" },
+  { to: "/books/assets", label: "Assets", icon: "equipment" },
+  { to: "/books/review", label: "Review", icon: "flag" },
+  { to: "/books/search", label: "Search", icon: "search" },
 ];
 
 const menuGroups: { label: string; links: { to: string; label: string; icon: IconName }[] }[] = [
@@ -43,7 +57,7 @@ const menuGroups: { label: string; links: { to: string; label: string; icon: Ico
     label: "Account",
     links: [
       { to: "/books/revenue-components", label: "Income types", icon: "tag" },
-      { to: "/books/password", label: "Password", icon: "lock" },
+      { to: "/books/settings", label: "Settings", icon: "settings" },
     ],
   },
 ];
@@ -57,7 +71,15 @@ export function PhoneNav() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [flaggedExpenses, setFlaggedExpenses] = useState(0);
   const documentAlerts = useDocumentAlerts();
-  const menuActive = menuLinks.some((link) => pathname.startsWith(link.to));
+  const chosen = useSettings().tabs;
+  const tabs = chosen.map((to) => TAB_CHOICES.find((tab) => tab.to === to)).filter((tab): tab is Tab => Boolean(tab));
+  const moved = TAB_CHOICES.filter(
+    (tab) => tab.to !== "/books/search" && !chosen.includes(tab.to) && !menuLinks.some((link) => link.to === tab.to),
+  ).map((tab) => ({ to: tab.to, label: START_PAGES.find((page) => page.to === tab.to)?.label ?? tab.label, icon: tab.icon }));
+  const groups = menuGroups.map((group, index) => (index === 0 ? { ...group, links: [...moved, ...group.links] } : group));
+  const matches = (to: string) => pathname === to || (to !== "/books" && pathname.startsWith(`${to}/`));
+  const menuActive = !tabs.some((tab) => matches(tab.to)) && [...moved, ...menuLinks].some((link) => matches(link.to));
+  const reviewTab = chosen.includes("/books/review") ? "/books/review" : "/books/expenses";
 
   useEffect(() => {
     setMenuOpen(false);
@@ -98,17 +120,20 @@ export function PhoneNav() {
           <button type="button" className="phone-menu-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
           <div className="phone-menu-sheet">
             <div className="phone-menu-head">
-              <strong>{user?.name}</strong>
+              <NavLink className="phone-menu-user" to="/books/settings" aria-label={`${user?.name ?? "Account"}, open settings`}>
+                {user ? <Avatar userId={user.id} avatar={user.avatar} fallback={<span className="avatar avatar-empty"><Icon name="person" /></span>} /> : null}
+                <strong>{user?.name}</strong>
+              </NavLink>
               <button type="button" className="icon-btn" aria-label="Close" onClick={() => setMenuOpen(false)}>
                 <Icon name="x" />
               </button>
             </div>
             <nav className="phone-menu-list">
-              {menuGroups.map((group) => (
+              {groups.map((group) => (
                 <div className="phone-menu-group" key={group.label}>
                   <span>{group.label}</span>
                   {group.links.map((link) => (
-                    <NavLink key={link.to} to={link.to}>
+                    <NavLink key={link.to} to={link.to} end={link.to === "/books"}>
                       <Icon name={link.icon} />
                       <span>{link.label}</span>
                       {link.to === "/books/documents" && documentAlerts.count > 0 ? (
@@ -135,11 +160,11 @@ export function PhoneNav() {
             key={tab.to}
             to={tab.to}
             end={tab.end}
-            aria-label={tab.to === "/books/expenses" && flaggedExpenses > 0 ? `${tab.label}, ${flaggedExpenses} need review` : undefined}
+            aria-label={tab.to === reviewTab && flaggedExpenses > 0 ? `${tab.label}, ${flaggedExpenses} need review` : undefined}
           >
             <span className="phone-tab-icon">
               <Icon name={tab.icon} />
-              {tab.to === "/books/expenses" && flaggedExpenses > 0 ? (
+              {tab.to === reviewTab && flaggedExpenses > 0 ? (
                 <b className="phone-tab-badge" aria-hidden="true">
                   {flaggedExpenses > 99 ? "99+" : flaggedExpenses}
                 </b>

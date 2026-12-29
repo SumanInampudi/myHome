@@ -1,3 +1,4 @@
+import { getSettings } from "./settings";
 import { Icon } from "./components/ui";
 
 export type CardInfo = {
@@ -31,6 +32,8 @@ export function lastCard(accounts: Account[]): string {
   } catch {
     saved = "";
   }
+  const preferred = getSettings().accountId;
+  if (cards.some((card) => card.id === preferred)) return preferred;
   return cards.some((card) => card.id === saved) ? saved : (cards[0]?.id ?? "");
 }
 
@@ -65,6 +68,8 @@ export function lastBank(accounts: Account[]): string {
   } catch {
     saved = "";
   }
+  const preferred = getSettings().accountId;
+  if (banks.some((bank) => bank.id === preferred)) return preferred;
   return banks.some((bank) => bank.id === saved) ? saved : (banks[0]?.id ?? MAIN_BANK);
 }
 

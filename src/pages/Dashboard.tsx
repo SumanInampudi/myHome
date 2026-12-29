@@ -1,3 +1,4 @@
+import { useSettings } from "../settings";
 import { Link } from "react-router-dom";
 import { banksOf, cardsOf, dueText, owedOn, type Account } from "../accounts";
 import { api } from "../api";
@@ -27,6 +28,7 @@ const BANK_TONES = ["in", "bank-b", "bank-c"];
 export function Dashboard() {
   const { data, error, loading, reload } = useLoad(() => api<OverviewData>("/api/overview"));
   const documentAlerts = useDocumentAlerts();
+  const { cardReminderDays } = useSettings();
   useTitle("Overview · My Pocket");
 
   if (loading) return <Boot inline label="Loading…" />;
@@ -52,7 +54,7 @@ export function Dashboard() {
   const cards = cardsOf(data.accounts ?? []);
   const cardCents = cards.reduce((sum, card) => sum + owedOn(card), 0);
   const cardsDue = cards
-    .filter((card) => card.card?.cycle && card.card.cycle.dueCents > 0 && card.card.cycle.daysLeft <= 7)
+    .filter((card) => card.card?.cycle && card.card.cycle.dueCents > 0 && card.card.cycle.daysLeft <= cardReminderDays)
     .sort((a, b) => a.card!.cycle!.daysLeft - b.card!.cycle!.daysLeft);
   const scaleMax = Math.max(cashInHand, oweCents + cardCents, 1);
   const netCents = bankCents + cashCents;

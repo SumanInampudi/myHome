@@ -1,3 +1,4 @@
+import { PersonName } from "../components/Avatar";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
@@ -257,7 +258,7 @@ export function Bills() {
                   label: "Payment",
                   value: detail.payment ? (
                     <Link className="text-link" to={entryHref("expense", detail.payment.expenseId)}>
-                      {formatDateLong(detail.payment.paidOn)} · {detail.payment.paidByName}
+                      {formatDateLong(detail.payment.paidOn)} · <PersonName name={detail.payment.paidByName} />
                     </Link>
                   ) : (
                     "Not paid"

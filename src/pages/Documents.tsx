@@ -1,3 +1,5 @@
+import { useSettings } from "../settings";
+import { PersonName } from "../components/Avatar";
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, errorMessage, upload } from "../api";
@@ -93,7 +95,7 @@ export function Documents() {
   useTitle("Documents · My Pocket");
 
   const docs = data?.documents ?? [];
-  const windowDays = data?.expiryWindowDays ?? 30;
+  const { reminderDays: windowDays } = useSettings();
   const active = docs.filter((doc) => !doc.archivedAt);
   const archivedCount = docs.length - active.length;
   const expiringCount = active.filter((doc) => soon(doc, windowDays)).length;
@@ -346,7 +348,7 @@ export function Documents() {
           <div className="detail-sheet doc-detail">
             {detail.archivedAt ? (
               <p className="doc-banner">
-                <Icon name="archive" /> Archived by {detail.archivedByName || "someone"} on {formatDateTime(detail.archivedAt)}.
+                <Icon name="archive" /> <span>Archived by {detail.archivedByName ? <PersonName name={detail.archivedByName} /> : "someone"} on {formatDateTime(detail.archivedAt)}.</span>
               </p>
             ) : soon(detail, windowDays) && detail.daysLeft != null ? (
               <p className={detail.daysLeft < 0 ? "doc-banner expired" : "doc-banner warn"}>
@@ -379,7 +381,7 @@ export function Documents() {
                 { label: "Expires", value: detail.expiresOn ? formatDateLong(detail.expiresOn) : "No expiry" },
                 ...(detail.amountCents != null ? [{ label: "Amount", value: money(detail.amountCents) }] : []),
                 { label: "Note", value: detail.note || "—" },
-                { label: "Added by", value: `${detail.createdByName} · ${formatDateTime(detail.createdAt)}` },
+                { label: "Added by", value: <><PersonName name={detail.createdByName} /> · {formatDateTime(detail.createdAt)}</> },
                 { label: "Lock", value: detail.locked ? "Locked" : "Open" },
               ]}
             />
@@ -461,7 +463,7 @@ export function Documents() {
                       <span>
                         <b>v{version.version}</b> {version.name}
                         <small>
-                          {version.uploadedByName} · {formatDateTime(version.uploadedAt)} · {sizeText(version.size)}
+                          <PersonName name={version.uploadedByName} /> · {formatDateTime(version.uploadedAt)} · {sizeText(version.size)}
                         </small>
                       </span>
                       <a className="icon-btn" href={fileHref(detail, version)} target="_blank" rel="noreferrer" aria-label={`Open version ${version.version}`} title="Open">
@@ -483,7 +485,7 @@ export function Documents() {
                   {detail.history.map((row, index) => (
                     <li key={`${row.at}-${index}`}>
                       <span>
-                        {ACTION_LABELS[row.action] ?? row.action} by {row.actorName}
+                        {ACTION_LABELS[row.action] ?? row.action} by <PersonName name={row.actorName} />
                       </span>
                       <time>{formatDateTime(row.at)}</time>
                       {row.detail ? <p>{maskAmounts(row.detail)}</p> : null}

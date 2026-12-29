@@ -1,3 +1,4 @@
+import { motionOff } from "../../settings";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { isImageReceipt, receiptUrl, type ReceiptBook } from "../../receipts";
@@ -21,7 +22,7 @@ if (typeof document !== "undefined") {
 }
 
 function reducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return motionOff();
 }
 
 /** Transform that places the full-screen image over the thumbnail it came from. */

@@ -1,3 +1,5 @@
+import { useSettings } from "../settings";
+import { PersonName } from "../components/Avatar";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type RefObject } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { banksOf, BankChips, CARD_METHOD, cardsOf, CASH_ACCOUNT, isCashMethod, lastBank, lastCard, rememberBank, rememberCard, type Account, type AccountList } from "../accounts";
@@ -26,7 +28,6 @@ type ExpensePage = { entries: Expense[]; categories: NamedOption[]; paymentMetho
 type DayTotals = { in: { date: string; count: number; amountCents: number }[] };
 
 const TYPE_CHIP_LIMIT = 3;
-const QUICK_AMOUNTS = ["1000", "2000", "5000", "10000"];
 
 function paymentShort(name: string): string {
   const key = name.trim().toLowerCase();
@@ -99,8 +100,8 @@ function amountToPaise(value: string): number | null {
   return Math.round(n * 100);
 }
 
-function typeChoices(categories: NamedOption[], frequentTypes: NamedOption[], showAll: boolean, selectedId: string): NamedOption[] {
-  const base = showAll ? categories : frequentTypes;
+function typeChoices(categories: NamedOption[], frequentTypes: NamedOption[], showAll: boolean, selectedId: string, favorites: NamedOption[]): NamedOption[] {
+  const base = showAll ? [...favorites, ...categories.filter((category) => !favorites.includes(category))] : frequentTypes;
   const selected = categories.find((category) => category.id === selectedId);
   if (selected && !base.some((category) => category.id === selected.id)) return [selected, ...base];
   return base;
@@ -249,6 +250,7 @@ function SiteExpenseFields({
   onDetailsOpen: (value: boolean) => void;
 }) {
   const savedReceipts = editingEntry?.receipts ?? [];
+  const { quickAmounts } = useSettings();
   const receiptCount = savedReceipts.length + files.length;
   return (
     <>
@@ -325,7 +327,7 @@ function SiteExpenseFields({
           />
         ) : null}
         <div className="site-quick-amounts" role="group" aria-label="Quick amounts">
-          {QUICK_AMOUNTS.map((value) => (
+          {quickAmounts.map(String).map((value) => (
             <button key={value} type="button" onClick={() => onAmount(value)}>
               ₹{Number(value).toLocaleString("en-IN")}
             </button>
@@ -414,6 +416,7 @@ function SiteExpenseFields({
 }
 
 export function Expenses() {
+  const settings = useSettings();
   const [saveDone, setSaveDone] = useState(false);
   const { data, error, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
   const { data: revenueDays } = useLoad(() => api<DayTotals>("/api/day-totals"));
@@ -427,7 +430,7 @@ export function Expenses() {
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState(settings.paymentMethodId);
   const [bankId, setBankId] = useState("");
   const [sheetBankId, setSheetBankId] = useState("");
   const [cardId, setCardId] = useState("");
@@ -476,7 +479,7 @@ export function Expenses() {
   const [creating, setCreating] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [sheetDetailsOpen, setSheetDetailsOpen] = useState(true);
-  const [linesOpen, setLinesOpen] = useState(false);
+  const [linesOpen, setLinesOpen] = useState(settings.linesOpen);
   const amountRef = useRef<HTMLInputElement>(null);
   const newTypeRef = useRef<HTMLInputElement>(null);
   const newPayRef = useRef<HTMLInputElement>(null);
@@ -494,20 +497,26 @@ export function Expenses() {
     return [...list].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
   }, [data]);
   const paymentMethods = data?.paymentMethods ?? [];
+  const defaultPayment = paymentMethods.some((method) => method.id === settings.paymentMethodId) ? settings.paymentMethodId : "";
+  const favoriteTypes = useMemo(
+    () => settings.favoriteTypes.map((id) => categories.find((category) => category.id === id)).filter((category): category is NamedOption => Boolean(category)),
+    [settings.favoriteTypes, categories],
+  );
   const frequentTypes = useMemo(() => {
     const used = [...(data?.categories ?? [])]
       .filter((category) => category.entryCount > 0)
       .sort((a, b) => b.entryCount - a.entryCount || a.name.localeCompare(b.name));
     const pool = used.length > 0 ? used : categories;
-    return pool.slice(0, TYPE_CHIP_LIMIT);
-  }, [data?.categories, categories]);
+    const rest = pool.filter((category) => !favoriteTypes.some((favorite) => favorite.id === category.id));
+    return [...favoriteTypes, ...rest].slice(0, Math.max(TYPE_CHIP_LIMIT, favoriteTypes.length));
+  }, [data?.categories, categories, favoriteTypes]);
   const typeChips = useMemo(
-    () => typeChoices(categories, frequentTypes, showAllTypes, categoryId),
-    [categories, frequentTypes, showAllTypes, categoryId],
+    () => typeChoices(categories, frequentTypes, showAllTypes, categoryId, favoriteTypes),
+    [categories, frequentTypes, showAllTypes, categoryId, favoriteTypes],
   );
   const sheetTypeChips = useMemo(
-    () => typeChoices(categories, frequentTypes, sheetShowAllTypes, sheetCategoryId),
-    [categories, frequentTypes, sheetShowAllTypes, sheetCategoryId],
+    () => typeChoices(categories, frequentTypes, sheetShowAllTypes, sheetCategoryId, favoriteTypes),
+    [categories, frequentTypes, sheetShowAllTypes, sheetCategoryId, favoriteTypes],
   );
   const hiddenTypeCount = Math.max(0, categories.length - frequentTypes.length);
   const dayLines = useMemo(
@@ -684,7 +693,7 @@ export function Expenses() {
   function resetDraft(keepDate = true) {
     setAmount("");
     setCategoryId("");
-    setPaymentMethodId("");
+    setPaymentMethodId(defaultPayment);
     setShowAllTypes(false);
     setNote("");
     setFiles([]);
@@ -706,7 +715,7 @@ export function Expenses() {
     setSheetSpentOn(spentOn);
     setSheetAmount("");
     setSheetCategoryId("");
-    setSheetPaymentMethodId("");
+    setSheetPaymentMethodId(defaultPayment);
     setSheetBankId(lastBank(accounts));
     setSheetCardId(lastCard(accounts));
     setSheetNote("");
@@ -1371,7 +1380,7 @@ export function Expenses() {
                 { label: "Payment", value: [detail.paymentMethodName || "—", detail.paymentMethodId === CARD_METHOD || (multiBank && detail.accountId !== CASH_ACCOUNT) ? detail.accountName : ""].filter(Boolean).join(" · ") },
                 { label: "Date", value: formatDateLong(detail.spentOn) },
                 { label: "Note", value: detail.note || "—" },
-                { label: "Entered by", value: detail.enteredByName },
+                { label: "Entered by", value: <PersonName name={detail.enteredByName} /> },
                 { label: "Lock", value: detail.locked ? "Locked" : "Open" },
                 ...(detail.needsReview ? [{ label: "Review", value: "Needs review" }] : []),
               ]}
@@ -1439,7 +1448,7 @@ export function Expenses() {
                   {historyRows.map((row, index) => (
                     <li key={`${row.at}-${index}`}>
                       <span>
-                        {row.detail.startsWith("Note:") ? "Note" : row.action === "created" ? "Created" : "Modified"} by {row.actorName}
+                        {row.detail.startsWith("Note:") ? "Note" : row.action === "created" ? "Created" : "Modified"} by <PersonName name={row.actorName} />
                       </span>
                       {row.at ? <time>{formatDateTime(row.at)}</time> : null}
                       {row.detail ? <p>{maskAmounts(row.detail.startsWith("Note:") ? row.detail.slice(5).trim() : row.detail)}</p> : null}

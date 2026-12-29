@@ -1,3 +1,4 @@
+import { motionOff } from "../../settings";
 import leafUrl from "../../../brand/archive/logo-icon.svg";
 import { money, weekStartOfISO } from "../../format";
 
@@ -17,7 +18,7 @@ function bump(target: Element) {
 }
 
 function reduced(): boolean {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  return motionOff();
 }
 
 function flyNode(from: DOMRect, to: DOMRect, node: HTMLElement, onDone: () => void, durationMs = 900) {

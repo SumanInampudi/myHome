@@ -1,10 +1,11 @@
+import { getSettings } from "../settings";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { BackButton } from "../components/ui/BackButton";
 import { Banner, Button, Icon, Skeleton, useTitle } from "../components/ui";
-import { addMonths, areAmountsHidden, formatDate, formatMonthLong, money, todayISO, withAmountsShown } from "../format";
+import { addMonths, areAmountsHidden, showsPaise, formatDate, formatMonthLong, money, todayISO, withAmountsShown } from "../format";
 import { useLoad } from "../useLoad";
 
 type Line = { name: string; totalCents: number };
@@ -193,8 +194,8 @@ export function Statement() {
       try {
         const { statementPdf } = await import("../statementPdf");
         let blob: Blob;
-        if (areAmountsHidden()) {
-          // A shared statement always carries the real amounts.
+        if (areAmountsHidden() || !showsPaise() || getSettings().textSize !== "normal") {
+          // A shared statement always carries the exact amounts at the standard size.
           try {
             withAmountsShown(() => flushSync(() => setExporting(true)));
             const shown = copyRef.current?.querySelector<HTMLElement>(".statement");

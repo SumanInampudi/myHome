@@ -32,6 +32,9 @@ import fundsSql from "../migrations/0030_mutual_funds.sql?raw";
 import fundLinesSql from "../migrations/0031_fund_lines.sql?raw";
 import receiptsAttemptsSql from "../migrations/0032_receipts_attempts.sql?raw";
 import creditCardsSql from "../migrations/0033_credit_cards.sql?raw";
+import profileSettingsSql from "../migrations/0034_profile_settings.sql?raw";
+import { avatarOf, registerProfile } from "./profile";
+import { parseSettings } from "./settingsSchema";
 import { CARD_METHOD } from "./cardCycle";
 import { registerCards } from "./cards";
 import { LOGIN_LIMIT, NETWORK_LIMIT, clearAttempts, networkOf, noteFailure, refuseIfLocked } from "./attempts";
@@ -143,6 +146,7 @@ function ensureDb(db: BookDb): Promise<void> {
       .then(() => applyScript(db, fundLinesSql))
       .then(() => applyScript(db, receiptsAttemptsSql))
       .then(() => applyScript(db, creditCardsSql))
+      .then(() => applyScript(db, profileSettingsSql))
       .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
@@ -236,8 +240,12 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 
 app.get("/api/me", async (c) => {
   const user = await readSession(c);
-  return c.json({ user });
+  if (!user) return c.json({ user });
+  const row = await c.get("db").prepare("SELECT avatar_key, settings FROM users WHERE id = ?").bind(user.id).first<{ avatar_key: string | null; settings: string | null }>();
+  return c.json({ user: { ...user, avatar: avatarOf(row?.avatar_key), settings: parseSettings(row?.settings) } });
 });
+
+registerProfile(app);
 
 app.post("/api/auth/register", async (c) => {
   const input = await jsonObject(c.req.raw);
@@ -279,9 +287,9 @@ app.post("/api/auth/login", async (c) => {
   const loginKey = `login:${email}|${network}`;
   const networkKey = `net:${network}`;
   await refuseIfLocked(c.get("db"), [loginKey, networkKey]);
-  const row = await c.get("db").prepare("SELECT id, name, email, password_hash FROM users WHERE email = ?")
+  const row = await c.get("db").prepare("SELECT id, name, email, password_hash, avatar_key, settings FROM users WHERE email = ?")
     .bind(email)
-    .first<{ id: string; name: string; email: string; password_hash: string }>();
+    .first<{ id: string; name: string; email: string; password_hash: string; avatar_key: string | null; settings: string | null }>();
   if (!row || !(await verifyPassword(password, row.password_hash))) {
     await noteFailure(c.get("db"), loginKey, LOGIN_LIMIT);
     await noteFailure(c.get("db"), networkKey, NETWORK_LIMIT);
@@ -289,7 +297,7 @@ app.post("/api/auth/login", async (c) => {
   }
   await clearAttempts(c.get("db"), loginKey);
   await startSession(c, row.id);
-  return c.json({ user: { id: row.id, name: row.name, email: row.email } });
+  return c.json({ user: { id: row.id, name: row.name, email: row.email, avatar: avatarOf(row.avatar_key), settings: parseSettings(row.settings) } });
 });
 
 app.post("/api/auth/logout", async (c) => {
@@ -443,11 +451,12 @@ app.put("/api/month-closes/:month", async (c) => {
 });
 
 app.get("/api/partners", async (c) => {
-  const { results } = await c.get("db").prepare("SELECT id, name FROM users ORDER BY name COLLATE NOCASE").all<{
+  const { results } = await c.get("db").prepare("SELECT id, name, avatar_key FROM users ORDER BY name COLLATE NOCASE").all<{
     id: string;
     name: string;
+    avatar_key: string | null;
   }>();
-  return c.json({ partners: results });
+  return c.json({ partners: results.map((row) => ({ id: row.id, name: row.name, avatar: avatarOf(row.avatar_key) })) });
 });
 
 app.get("/api/expenses", async (c) => {

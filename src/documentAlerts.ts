@@ -1,3 +1,4 @@
+import { useSettings } from "./settings";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -9,6 +10,7 @@ const EMPTY: Alerts = { count: 0, items: [] };
 
 let cached: Alerts | null = null;
 let pending: Promise<Alerts> | null = null;
+let loadedDays = 0;
 
 export function documentsChanged() {
   cached = null;
@@ -23,19 +25,27 @@ export function expiryText(daysLeft: number): string {
   return `Expires in ${daysLeft} days`;
 }
 
-function loadAlerts(): Promise<Alerts> {
+function loadAlerts(days: number): Promise<Alerts> {
+  if (days !== loadedDays) {
+    cached = null;
+    pending = null;
+    loadedDays = days;
+  }
   if (cached) return Promise.resolve(cached);
   if (!pending) {
-    pending = api<Alerts>("/api/documents/alerts")
+    const request: Promise<Alerts> = api<Alerts>(`/api/documents/alerts?days=${days}`)
       .then((result) => {
-        cached = result;
-        pending = null;
+        if (pending === request) {
+          cached = result;
+          pending = null;
+        }
         return result;
       })
       .catch((error) => {
-        pending = null;
+        if (pending === request) pending = null;
         throw error;
       });
+    pending = request;
   }
   return pending;
 }
@@ -43,6 +53,7 @@ function loadAlerts(): Promise<Alerts> {
 export function useDocumentAlerts(): Alerts {
   const [alerts, setAlerts] = useState<Alerts>(cached ?? EMPTY);
   const [tick, setTick] = useState(0);
+  const { reminderDays } = useSettings();
 
   useEffect(() => {
     const bump = () => setTick((n) => n + 1);
@@ -52,7 +63,7 @@ export function useDocumentAlerts(): Alerts {
 
   useEffect(() => {
     let live = true;
-    loadAlerts()
+    loadAlerts(reminderDays)
       .then((result) => {
         if (live) setAlerts(result);
       })
@@ -60,7 +71,7 @@ export function useDocumentAlerts(): Alerts {
     return () => {
       live = false;
     };
-  }, [tick]);
+  }, [tick, reminderDays]);
 
   return alerts;
 }

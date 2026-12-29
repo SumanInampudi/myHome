@@ -1,3 +1,4 @@
+import { PersonName } from "../Avatar";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api";
 import { SaveCancelled } from "../../closedMonth";
@@ -74,7 +75,7 @@ export function ReviewThread({
         <ol className="review-log">
           {thread.map((entry, index) => (
             <li key={`${entry.at}-${index}`}>
-              <span>{entry.detail.startsWith("Note:") ? `Note by ${entry.actorName}` : `Updated by ${entry.actorName}`}</span>
+              <span>{entry.detail.startsWith("Note:") ? "Note" : "Updated"} by <PersonName name={entry.actorName} /></span>
               {entry.at ? <time>{formatDateTime(entry.at)}</time> : null}
               <p>{maskAmounts(entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail)}</p>
             </li>

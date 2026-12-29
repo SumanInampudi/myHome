@@ -1,3 +1,4 @@
+import { entryPath } from "../settings";
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { errorMessage } from "../api";
@@ -15,7 +16,9 @@ export function Login() {
   useTitle("Sign in · My Pocket");
 
   if (loading) return <p className="boot">Loading My Pocket…</p>;
-  if (user) return <Navigate to="/books" replace />;
+  const from = (location.state as { from?: string } | null)?.from;
+  const next = () => (from && from.startsWith("/books/") ? from : entryPath());
+  if (user) return <Navigate to={next()} replace />;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -23,8 +26,7 @@ export function Login() {
     setSaving(true);
     try {
       await login(email, password);
-      const from = (location.state as { from?: string } | null)?.from;
-      navigate(from && from.startsWith("/books") ? from : "/books", { replace: true });
+      navigate(next(), { replace: true });
     } catch (err) {
       setError(errorMessage(err, "Could not sign in."));
     } finally {

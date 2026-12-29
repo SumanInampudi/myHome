@@ -1,3 +1,4 @@
+import { PersonName } from "../Avatar";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../../api";
@@ -127,7 +128,7 @@ export function MonthSheet() {
               ) : (
                 ready.investors.map((row) => (
                   <div className="sheet-line" key={row.name}>
-                    <span>{row.name}</span>
+                    <span><PersonName name={row.name} /></span>
                     <b>{money(row.totalCents)}</b>
                   </div>
                 ))
@@ -142,7 +143,7 @@ export function MonthSheet() {
               {ready.flagged.map((item) => (
                 <Link className="sheet-line" key={`${item.kind}-${item.id}`} to={kindPage[item.kind]} title={item.note || undefined}>
                   <span>
-                    {kindLabel[item.kind]} · {item.kind === "expense" ? <CategoryLabel name={item.label} /> : item.label} · {formatDateLong(item.date)}
+                    {kindLabel[item.kind]} · {item.kind === "expense" ? <CategoryLabel name={item.label} /> : item.kind === "investment" ? <PersonName name={item.label} /> : item.label} · {formatDateLong(item.date)}
                   </span>
                   <b>{money(item.amountCents)}</b>
                 </Link>

@@ -114,6 +114,20 @@ export async function readSession(c: Context<AppEnv>): Promise<SessionUser | nul
   return row ?? null;
 }
 
+/** Ends every session of this person except the one making the request. */
+export async function endOtherSessions(c: Context<AppEnv>, userId: string): Promise<number> {
+  const token = getCookie(c, COOKIE) ?? "";
+  const now = new Date().toISOString();
+  const hash = await sha256(token);
+  const db = c.get("db");
+  const count = await db
+    .prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND token_hash != ? AND expires_at > ?")
+    .bind(userId, hash, now)
+    .first<{ n: number }>();
+  await db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(userId, hash).run();
+  return Number(count?.n ?? 0);
+}
+
 export async function endSession(c: Context<AppEnv>): Promise<void> {
   const token = getCookie(c, COOKIE);
   if (token) {

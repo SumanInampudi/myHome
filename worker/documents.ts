@@ -1,3 +1,4 @@
+import { REMINDER_DAYS } from "./settingsSchema";
 import type { Context, Hono } from "hono";
 import { numberOf, optionalDay, optionalText, shortText } from "./db";
 import { InputError } from "./errors";
@@ -167,7 +168,7 @@ async function storeFile(c: Context<AppEnv>, documentId: string, file: UploadFil
   return fileId;
 }
 
-export async function documentAlerts(db: BookDb) {
+export async function documentAlerts(db: BookDb, windowDays = EXPIRY_WINDOW_DAYS) {
   const today = istToday();
   const { results } = await db
     .prepare(
@@ -178,7 +179,7 @@ export async function documentAlerts(db: BookDb) {
     .all<{ id: string; title: string; expires_on: string }>();
   const items = results
     .map((row) => ({ id: row.id, title: row.title, expiresOn: row.expires_on, daysLeft: daysBetween(today, row.expires_on) }))
-    .filter((row) => row.daysLeft <= EXPIRY_WINDOW_DAYS);
+    .filter((row) => row.daysLeft <= windowDays);
   return { count: items.length, items: items.slice(0, 5) };
 }
 
@@ -245,7 +246,8 @@ export function registerDocuments(app: Hono<AppEnv>) {
   });
 
   app.get("/api/documents/alerts", async (c) => {
-    return c.json(await documentAlerts(c.env.DB));
+    const days = Number(c.req.query("days"));
+    return c.json(await documentAlerts(c.env.DB, REMINDER_DAYS.includes(days as (typeof REMINDER_DAYS)[number]) ? days : EXPIRY_WINDOW_DAYS));
   });
 
   app.post("/api/documents", async (c) => {

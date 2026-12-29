@@ -1,3 +1,4 @@
+import { PersonName } from "../Avatar";
 import { useEffect, useId, useRef, useState } from "react";
 import { maskAmounts, formatDateTime } from "../../format";
 import type { LedgerLog } from "../../types";
@@ -72,7 +73,7 @@ export function HistoryTip({ entries }: { entries: LedgerLog[] }) {
             {rows.map((entry, index) => (
               <li key={`${entry.at}-${index}`}>
                 <span>
-                  {entry.detail.startsWith("Note:") ? "Note" : entry.action === "created" ? "Created" : "Modified"} by {entry.actorName}
+                  {entry.detail.startsWith("Note:") ? "Note" : entry.action === "created" ? "Created" : "Modified"} by <PersonName name={entry.actorName} />
                 </span>
                 {entry.at ? <time>{formatDateTime(entry.at)}</time> : null}
                 {entry.detail ? <p>{maskAmounts(entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail)}</p> : null}

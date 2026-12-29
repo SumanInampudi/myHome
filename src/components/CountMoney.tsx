@@ -1,8 +1,9 @@
+import { motionOff } from "../settings";
 import { useEffect, useRef, useState } from "react";
 import { money } from "../format";
 
 function reduceMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return motionOff();
 }
 
 export function CountMoney({ cents, fromZero = false, splitPaise = false }: { cents: number; fromZero?: boolean; splitPaise?: boolean }) {

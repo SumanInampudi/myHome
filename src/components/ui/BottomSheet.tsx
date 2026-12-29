@@ -12,9 +12,11 @@ export function BottomSheet({
   wide = false,
   autoFocus = true,
   className,
+  lead,
 }: {
   open: boolean;
   title: string;
+  lead?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   dialog?: boolean;
@@ -71,7 +73,7 @@ export function BottomSheet({
       >
         <div className="bottom-sheet-handle" aria-hidden="true" />
         <header className="bottom-sheet-head">
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId}>{lead}{title}</h2>
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
             <Icon name="x" />
           </button>

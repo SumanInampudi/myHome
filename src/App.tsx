@@ -1,3 +1,4 @@
+import { PeopleProvider } from "./components/Avatar";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
@@ -15,7 +16,7 @@ const Cash = lazy(() => import("./pages/Cash").then((module) => ({ default: modu
 const Payables = lazy(() => import("./pages/Payables").then((module) => ({ default: module.Payables })));
 const RevenueComponents = lazy(() => import("./pages/RevenueComponents").then((module) => ({ default: module.RevenueComponents })));
 const Reports = lazy(() => import("./pages/Reports").then((module) => ({ default: module.Reports })));
-const Password = lazy(() => import("./pages/Password").then((module) => ({ default: module.Password })));
+const Settings = lazy(() => import("./pages/Settings").then((module) => ({ default: module.Settings })));
 const Receipts = lazy(() => import("./pages/Receipts").then((module) => ({ default: module.Receipts })));
 const ReviewDeck = lazy(() => import("./pages/ReviewDeck").then((module) => ({ default: module.ReviewDeck })));
 const Bills = lazy(() => import("./pages/Bills").then((module) => ({ default: module.Bills })));
@@ -44,7 +45,8 @@ export function App() {
           <Route path="/books/revenue-components" element={<RevenueComponents />} />
           <Route path="/books/reports" element={<Reports />} />
           <Route path="/books/statement" element={<Statement />} />
-          <Route path="/books/password" element={<Password />} />
+          <Route path="/books/settings" element={<Settings />} />
+          <Route path="/books/password" element={<Navigate to="/books/settings" replace />} />
           <Route path="/books/receipts" element={<Receipts />} />
           <Route path="/books/review" element={<ReviewDeck />} />
           <Route path="/books/bills" element={<Bills />} />
@@ -71,11 +73,13 @@ function Private() {
   if (loading) return <Boot />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return (
-    <Shell>
-      <Suspense fallback={<Boot inline label="Loading…" />}>
-        <Outlet />
-      </Suspense>
-    </Shell>
+    <PeopleProvider key={user.id}>
+      <Shell>
+        <Suspense fallback={<Boot inline label="Loading…" />}>
+          <Outlet />
+        </Suspense>
+      </Shell>
+    </PeopleProvider>
   );
 }
 

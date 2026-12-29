@@ -1,3 +1,4 @@
+import { entryPath } from "../settings";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
 import { ThemePicker } from "../components/ThemePicker";
@@ -14,7 +15,7 @@ export function Home() {
           <BrandLockup />
           <div className="header-actions">
             {loading ? null : user ? (
-              <Link className="btn primary" to="/books">
+              <Link className="btn primary" to={entryPath()}>
                 Open My Pocket
               </Link>
             ) : (
@@ -43,7 +44,7 @@ export function Home() {
               </p>
               <div className="hero-actions">
                 {user ? (
-                  <Link className="btn primary" to="/books">
+                  <Link className="btn primary" to={entryPath()}>
                     Open My Pocket
                   </Link>
                 ) : (

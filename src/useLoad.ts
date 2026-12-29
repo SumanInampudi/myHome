@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "./api";
-import { useAmountsHidden } from "./hideAmounts";
+import { useAmountDisplay } from "./hideAmounts";
 import { useLoadLock } from "./loadLock";
 
 export function useLoad<T>(load: () => Promise<T>, watch: unknown = "") {
@@ -12,7 +12,7 @@ export function useLoad<T>(load: () => Promise<T>, watch: unknown = "") {
   const ticket = useRef(0);
   const { beginLoad, endLoad } = useLoadLock();
   // Every page that loads books re-renders when amounts are hidden or shown.
-  useAmountsHidden();
+  useAmountDisplay();
   const hasData = useRef(false);
 
   const reload = useCallback(async (opts?: { silent?: boolean }) => {

@@ -1,3 +1,4 @@
+import { PersonName } from "../components/Avatar";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
@@ -219,9 +220,9 @@ export function ReviewDeck() {
               </span>
             </header>
             <strong className="deck-amount">{money(current.amountCents)}</strong>
-            <h2>{current.kind === "expense" ? <CategoryLabel name={current.label} /> : current.label}</h2>
+            <h2>{current.kind === "expense" ? <CategoryLabel name={current.label} /> : current.kind === "investment" ? <PersonName name={current.label} /> : current.label}</h2>
             <p className="deck-meta">
-              {formatDateLong(current.date)} · entered by {current.enteredByName}
+              {formatDateLong(current.date)} · entered by <PersonName name={current.enteredByName} />
             </p>
             <ReceiptGallery
               compact
@@ -235,7 +236,7 @@ export function ReviewDeck() {
               {thread.length === 0 ? <li className="quiet">No review notes yet.</li> : null}
               {thread.slice(-4).map((entry, position) => (
                 <li key={`${entry.at}-${position}`}>
-                  <span>{entry.detail.startsWith("Note:") ? `Note by ${entry.actorName}` : `Updated by ${entry.actorName}`}</span>
+                  <span>{entry.detail.startsWith("Note:") ? "Note" : "Updated"} by <PersonName name={entry.actorName} /></span>
                   {entry.at ? <time>{formatDateTime(entry.at)}</time> : null}
                   <p>{maskAmounts(entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail)}</p>
                 </li>

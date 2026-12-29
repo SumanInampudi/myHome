@@ -1,3 +1,4 @@
+import { motionOff } from "../settings";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { PALETTES, useTheme, type PaletteId } from "../theme";
@@ -38,7 +39,7 @@ export function ThemePicker() {
       setPalette(next);
       setOpen(false);
     };
-    if (next === palette || !document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (next === palette || !document.startViewTransition || motionOff()) {
       apply();
       return;
     }

@@ -9,6 +9,7 @@ import { ThemeProvider } from "./theme";
 import { UpdateNotice } from "./UpdateNotice";
 import "./styles.css";
 import "./polish.css";
+import "./settings.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing root");

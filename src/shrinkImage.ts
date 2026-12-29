@@ -33,3 +33,31 @@ export async function shrinkImage(file: File): Promise<File> {
     return file;
   }
 }
+
+const AVATAR_SIDE = 256;
+
+export type Crop = { x: number; y: number; side: number };
+
+export async function openPhoto(file: File): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    throw new Error("That file could not be opened as a photo. Try a JPG or PNG.");
+  }
+}
+
+/** Cuts the chosen square out of a photo as a small JPEG for profile pictures. */
+export async function squareAvatar(bitmap: ImageBitmap, { x, y, side }: Crop): Promise<File> {
+  const canvas = document.createElement("canvas");
+  canvas.width = AVATAR_SIDE;
+  canvas.height = AVATAR_SIDE;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser could not prepare the photo.");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, AVATAR_SIDE, AVATAR_SIDE);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, x, y, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  if (!blob) throw new Error("This browser could not prepare the photo.");
+  return new File([blob], "profile.jpg", { type: "image/jpeg" });
+}

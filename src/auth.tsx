@@ -1,3 +1,4 @@
+import { loadSettings } from "./settings";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, setUnauthorizedHandler } from "./api";
 import type { User } from "./types";
@@ -8,6 +9,7 @@ type AuthValue = {
   login: (email: string, password: string) => Promise<void>;
   register: (input: { name: string; email: string; password: string; signupCode: string }) => Promise<void>;
   logout: () => Promise<void>;
+  setAvatar: (avatar: string | null) => void;
 };
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -16,15 +18,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  function signIn(next: User | null) {
+    loadSettings(next?.id ?? null, next?.settings);
+    setUser(next);
+  }
+
   useEffect(() => {
-    setUnauthorizedHandler(() => setUser(null));
+    setUnauthorizedHandler(() => signIn(null));
     let cancel = false;
     api<{ user: User | null }>("/api/me")
       .then((data) => {
-        if (!cancel) setUser(data.user);
+        if (!cancel) signIn(data.user);
       })
       .catch(() => {
-        if (!cancel) setUser(null);
+        if (!cancel) signIn(null);
       })
       .finally(() => {
         if (!cancel) setLoading(false);
@@ -44,21 +51,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           method: "POST",
           body: JSON.stringify({ email, password }),
         });
-        setUser(data.user);
+        signIn(data.user);
       },
       async register(input) {
         const data = await api<{ user: User }>("/api/auth/register", {
           method: "POST",
           body: JSON.stringify(input),
         });
-        setUser(data.user);
+        signIn(data.user);
       },
       async logout() {
         try {
           await api("/api/auth/logout", { method: "POST", body: "{}" });
         } finally {
-          setUser(null);
+          signIn(null);
         }
+      },
+      setAvatar(avatar) {
+        setUser((current) => (current ? { ...current, avatar } : current));
       },
     }),
     [user, loading],

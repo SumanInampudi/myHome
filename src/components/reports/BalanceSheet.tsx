@@ -1,3 +1,4 @@
+import { PersonName } from "../Avatar";
 import { money } from "../../format";
 
 type PartnerLine = { name: string; totalCents: number };
@@ -36,7 +37,7 @@ export function BalanceSheet({
         <ul className="partner-pills">
           {partners.map((partner, index) => (
             <li key={`${partner.name}-${index}`}>
-              <span>{partner.name}</span>
+              <span><PersonName name={partner.name} /></span>
               <b>{money(partner.totalCents)}</b>
             </li>
           ))}

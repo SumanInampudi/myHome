@@ -1,3 +1,4 @@
+import { getSettings, hasSettingsOwner, updateSettings, useSettings } from "./settings";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 export const THEME_KEY = "mypocket-theme";
@@ -76,24 +77,36 @@ type ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+function remember(palette: PaletteId) {
+  try {
+    localStorage.setItem(THEME_KEY, palette);
+  } catch {
+    /* private mode */
+  }
+  applyPalette(palette);
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [palette, setPaletteState] = useState<PaletteId>(() => readPalette());
+  const [local, setLocal] = useState<PaletteId>(() => readPalette());
+  const stored = useSettings().palette;
+  const palette = PALETTE_IDS.has(stored) ? (stored as PaletteId) : local;
 
   useEffect(() => {
-    applyPalette(palette);
-  }, [palette]);
+    if (PALETTE_IDS.has(stored)) {
+      setLocal(stored as PaletteId);
+      remember(stored as PaletteId);
+    } else {
+      applyPalette(palette);
+    }
+  }, [palette, stored]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
       palette,
       setPalette(next) {
-        setPaletteState(next);
-        try {
-          localStorage.setItem(THEME_KEY, next);
-        } catch {
-          /* private mode */
-        }
-        applyPalette(next);
+        setLocal(next);
+        remember(next);
+        if (hasSettingsOwner() && getSettings().palette !== next) updateSettings({ palette: next });
       },
     }),
     [palette],

@@ -1,17 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
-import { useAuth } from "../auth";
-import { Banner, Field, PageHeader, useTitle } from "../components/ui";
+import { Banner, Field } from "../components/ui";
 
-export function Password() {
-  const { user } = useAuth();
+export function PasswordForm() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
-  useTitle("Password · My Pocket");
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -39,14 +36,6 @@ export function Password() {
   }
 
   return (
-    <div className="page">
-      <PageHeader
-        back="/books"
-        eyebrow={user?.email ?? "Account"}
-        title="Password"
-        lede="Change the password for this account. There is no reset email, so keep the new one somewhere you can find it."
-      />
-      <section className="panel" style={{ maxWidth: 520 }}>
         <form className="stack" onSubmit={(event) => void onSubmit(event)}>
           {error ? <Banner tone="error">{error}</Banner> : null}
           {message ? <Banner tone="ok">{message}</Banner> : null}
@@ -84,7 +73,5 @@ export function Password() {
             {saving ? "Saving…" : "Update password"}
           </button>
         </form>
-      </section>
-    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { PersonName, PersonPick } from "../components/Avatar";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
 import { flyMoney, flyPays } from "../components/ledger/moneyFlight";
@@ -177,7 +178,7 @@ export function Settlement() {
                   data-settle-to={highlight === "owed" ? "" : undefined}
                 >
                   <header>
-                    <h2>{line.name}</h2>
+                    <h2><PersonName name={line.name} /></h2>
                     <span>{share.toFixed(0)}% invested</span>
                   </header>
                   <p className="settle-due-label">{due > 0 ? "Still due" : due < 0 ? "Taken extra" : "Even"}</p>
@@ -217,13 +218,13 @@ export function Settlement() {
               {suggestion ? (
                 <>
                   <span>
-                    {suggestion.from} → {suggestion.to}
+                    <PersonName name={suggestion.from} /> → <PersonName name={suggestion.to} />
                   </span>
                   <b>{money(suggestion.amountCents)}</b>
                 </>
               ) : stationDue ? (
                 <>
-                  <span>Station → {stationDue.name}</span>
+                  <span>Station → <PersonName name={stationDue.name} /></span>
                   <b>{money(stationDue.dueCents)}</b>
                 </>
               ) : (
@@ -261,7 +262,7 @@ export function Settlement() {
                   <li key={row.id}>
                     <time>{formatDateLong(row.settledOn)}</time>
                     <span>
-                      {row.fromName || "Station"} → {row.toName}
+                      {row.fromName ? <PersonName name={row.fromName} /> : "Station"} → <PersonName name={row.toName} />
                       {row.note ? <i>{row.note}</i> : null}
                     </span>
                     <b>{money(row.amountCents)}</b>
@@ -286,18 +287,18 @@ export function Settlement() {
           </label>
           <label className="exp-field">
             <span>From</span>
-            <select required aria-label="Who paid" value={fromName} onChange={(event) => setFromName(event.target.value)}>
+            <PersonPick name={fromName}><select required aria-label="Who paid" value={fromName} onChange={(event) => setFromName(event.target.value)}>
               <option value={STATION}>Station</option>
               {parties.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
               ))}
-            </select>
+            </select></PersonPick>
           </label>
           <label className="exp-field">
             <span>To</span>
-            <select required aria-label="Who received" value={toName} onChange={(event) => setToName(event.target.value)}>
+            <PersonPick name={toName}><select required aria-label="Who received" value={toName} onChange={(event) => setToName(event.target.value)}>
               <option value="" disabled>
                 Choose
               </option>
@@ -306,7 +307,7 @@ export function Settlement() {
                   {name}
                 </option>
               ))}
-            </select>
+            </select></PersonPick>
           </label>
           <label className="exp-field">
             <span>Note</span>

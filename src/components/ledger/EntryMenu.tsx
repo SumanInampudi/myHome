@@ -1,3 +1,4 @@
+import { PersonName } from "../Avatar";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CategoryFamily } from "../../categoryFamily";
 import type { LedgerLog } from "../../types";
@@ -239,7 +240,7 @@ export function EntryMenu({
                   <li key={`${entry.at}-${index}`}>
                     <span>
                       {entry.detail.startsWith("Note:") ? "Note" : entry.action === "created" ? "Created" : "Modified"} by{" "}
-                      {entry.actorName}
+                      <PersonName name={entry.actorName} />
                     </span>
                     {entry.at ? <time>{formatDateTime(entry.at)}</time> : null}
                     {entry.detail ? (
