@@ -1,3 +1,4 @@
+import { BankPick } from "../bankLogos";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { banksOf, CARD_METHOD, cardsOf, CASH_ACCOUNT, isCashMethod, lastBank, lastCard, rememberBank, rememberCard, type AccountList } from "../accounts";
@@ -375,13 +376,15 @@ export function Revenue() {
         {askBank ? (
           <label className="exp-field exp-category">
             <span>Into bank</span>
-            <select required aria-label="Into bank" value={bankId} onChange={(event) => setBankId(event.target.value)}>
-              {banks.map((bank) => (
-                <option key={bank.id} value={bank.id}>
-                  {bank.name}
-                </option>
-              ))}
-            </select>
+            <BankPick name={banks.find((bank) => bank.id === bankId)?.name}>
+              <select required aria-label="Into bank" value={bankId} onChange={(event) => setBankId(event.target.value)}>
+                {banks.map((bank) => (
+                  <option key={bank.id} value={bank.id}>
+                    {bank.name}
+                  </option>
+                ))}
+              </select>
+            </BankPick>
           </label>
         ) : null}
         <label className="exp-field exp-note">

@@ -1024,3 +1024,20 @@ img.person-photo {
 .settings-profile .profile-photo-pick { width: 64px; height: 64px; }
 .settings-profile-who { display: grid; gap: 2px; margin-top: 10px; }
 .settings-profile-who span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+
+.bank-logo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  object-fit: cover;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.site-pay-chips .bank-logo { width: 22px; height: 22px; }
+.bank-pick { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
+.bank-pick > select { flex: 1 1 auto; min-width: 0; width: 100%; }
+.bank-pick.has-logo > select { padding-left: 38px !important; }
+.bank-pick > .bank-logo { position: absolute; top: 50%; left: 10px; z-index: 1; transform: translateY(-50%); pointer-events: none; }
+.bank-cards:has(.bank-logo) .bank-card > span,
+.account-cards:has(.bank-logo) .account-card > span { min-height: 20px; }

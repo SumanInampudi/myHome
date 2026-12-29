@@ -1,3 +1,4 @@
+import { BankLogo } from "../bankLogos";
 import { useSettings } from "../settings";
 import { Link } from "react-router-dom";
 import { banksOf, cardsOf, dueText, owedOn, type Account } from "../accounts";
@@ -109,7 +110,7 @@ export function Dashboard() {
                 className={`bank-card ${BANK_TONES[index % BANK_TONES.length]}`}
               >
                 <span>
-                  <i className={`fin-dot ${BANK_TONES[index % BANK_TONES.length]}`} /> {bank.name}
+                  <BankLogo name={bank.name} fallback={<i className={`fin-dot ${BANK_TONES[index % BANK_TONES.length]}`} />} /> {bank.name}
                 </span>
                 <strong className={bank.balanceCents < 0 ? "out" : undefined}>{money(bank.balanceCents)}</strong>
                 <i className="worth-share-track" aria-hidden="true">

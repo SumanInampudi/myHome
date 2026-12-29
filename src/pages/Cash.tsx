@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { BankLogo } from "../bankLogos";
 import { accountName, AccountSelect, banksOf, cardsOf, CASH_ACCOUNT, lastBank, MAIN_BANK, owedOn, type Account } from "../accounts";
 import { CreditCards } from "../components/CreditCards";
 import { api, errorMessage } from "../api";
@@ -290,7 +291,7 @@ export function Cash() {
                 onClick={() => selectAccount(account.id)}
               >
                 <span>
-                  <Icon name={account.kind === "cash" ? "cash" : "bank"} /> {account.name}
+                  {account.kind === "cash" ? <Icon name="cash" /> : <BankLogo name={account.name} fallback={<Icon name="bank" />} />} {account.name}
                 </span>
                 <strong className={account.balanceCents < 0 ? "out" : undefined}>{money(account.balanceCents)}</strong>
               </button>

@@ -1,4 +1,5 @@
 import { getSettings } from "./settings";
+import { BankLogo, BankPick } from "./bankLogos";
 import { Icon } from "./components/ui";
 
 export type CardInfo = {
@@ -99,7 +100,7 @@ export function BankChips({ banks, value, onChange, label }: { banks: Account[];
             title={bank.name}
             onClick={() => onChange(bank.id)}
           >
-            <Icon name={bank.kind === "card" ? "card" : "bank"} />
+            {bank.kind === "card" ? <Icon name="card" /> : <BankLogo name={bank.name} fallback={<Icon name="bank" />} />}
             <small>{bank.name}</small>
           </button>
         ))}
@@ -123,14 +124,17 @@ export function AccountSelect({
 }) {
   const usable = withCards ? accounts : accounts.filter((account) => account.kind !== "card");
   const options = usable.length > 0 ? usable : [{ id: MAIN_BANK, name: "Bank" }, { id: CASH_ACCOUNT, name: "Cash" }];
+  const chosen = usable.find((account) => account.id === value);
   return (
-    <select value={value} onChange={(event) => onChange(event.target.value)}>
-      {noneLabel ? <option value="">{noneLabel}</option> : null}
-      {options.map((account) => (
-        <option key={account.id} value={account.id}>
-          {account.name}
-        </option>
-      ))}
-    </select>
+    <BankPick name={chosen?.kind === "bank" ? chosen.name : null}>
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        {noneLabel ? <option value="">{noneLabel}</option> : null}
+        {options.map((account) => (
+          <option key={account.id} value={account.id}>
+            {account.name}
+          </option>
+        ))}
+      </select>
+    </BankPick>
   );
 }

@@ -1,3 +1,4 @@
+import { BankPick } from "../bankLogos";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
@@ -265,12 +266,18 @@ export function Settings() {
               </Group>
               <Toggle label="Start with today’s lines open" checked={settings.linesOpen} onChange={(linesOpen) => updateSettings({ linesOpen })} />
               {accounts.length > 1 ? (
-                <Choice
-                  label="Default bank or card"
-                  value={accountId}
-                  options={[{ id: "", label: "Last one used" }, ...accounts.map((account) => ({ id: account.id, label: account.kind === "card" ? `${account.name} (card)` : account.name }))]}
-                  onChange={(next) => updateSettings({ accountId: next })}
-                />
+                <Field label="Default bank or card">
+                  <BankPick name={accounts.find((account) => account.id === accountId && account.kind === "bank")?.name}>
+                    <select value={accountId} onChange={(event) => updateSettings({ accountId: event.target.value })}>
+                      <option value="">Last one used</option>
+                      {accounts.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.kind === "card" ? `${account.name} (card)` : account.name}
+                        </option>
+                      ))}
+                    </select>
+                  </BankPick>
+                </Field>
               ) : null}
             </div>
           </Panel>
