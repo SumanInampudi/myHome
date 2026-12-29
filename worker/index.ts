@@ -30,6 +30,10 @@ import accountsSql from "../migrations/0028_accounts.sql?raw";
 import lentFromSql from "../migrations/0029_lent_from.sql?raw";
 import fundsSql from "../migrations/0030_mutual_funds.sql?raw";
 import fundLinesSql from "../migrations/0031_fund_lines.sql?raw";
+import receiptsAttemptsSql from "../migrations/0032_receipts_attempts.sql?raw";
+import { LOGIN_LIMIT, NETWORK_LIMIT, clearAttempts, networkOf, noteFailure, refuseIfLocked } from "./attempts";
+import { MAX_RECEIPTS, extraReceiptsOf, receiptColumnsSql, receiptIdOf, receiptsOf, type ReceiptColumns } from "./receipts";
+import { registerUndo } from "./undo";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
 import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
@@ -134,6 +138,7 @@ function ensureDb(db: BookDb): Promise<void> {
       .then(() => applyScript(db, lentFromSql))
       .then(() => applyScript(db, fundsSql))
       .then(() => applyScript(db, fundLinesSql))
+      .then(() => applyScript(db, receiptsAttemptsSql))
       .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
@@ -196,7 +201,7 @@ function publicError(error: unknown): string {
 
 app.onError((error, c) => {
   if (error instanceof InputError) {
-    const status = error.status as 400 | 401 | 403 | 404 | 409;
+    const status = error.status as 400 | 401 | 403 | 404 | 409 | 429;
     return c.json({ error: error.message }, status);
   }
   console.error(error);
@@ -266,12 +271,19 @@ app.post("/api/auth/login", async (c) => {
   const input = await jsonObject(c.req.raw);
   const email = emailOf(input.email);
   const password = passwordOf(input.password);
+  const network = networkOf(c);
+  const loginKey = `login:${email}|${network}`;
+  const networkKey = `net:${network}`;
+  await refuseIfLocked(c.get("db"), [loginKey, networkKey]);
   const row = await c.get("db").prepare("SELECT id, name, email, password_hash FROM users WHERE email = ?")
     .bind(email)
     .first<{ id: string; name: string; email: string; password_hash: string }>();
   if (!row || !(await verifyPassword(password, row.password_hash))) {
+    await noteFailure(c.get("db"), loginKey, LOGIN_LIMIT);
+    await noteFailure(c.get("db"), networkKey, NETWORK_LIMIT);
     throw new InputError("That email and password do not match.", 401);
   }
+  await clearAttempts(c.get("db"), loginKey);
   await startSession(c, row.id);
   return c.json({ user: { id: row.id, name: row.name, email: row.email } });
 });
@@ -950,6 +962,7 @@ registerAccounts(app);
 registerCash(app);
 registerFunds(app);
 registerPocket(app);
+registerUndo(app);
 registerPayables(app);
 registerDocuments(app);
 
@@ -959,7 +972,7 @@ export default app;
 
 const EXPENSE_SELECT = `SELECT e.id, e.amount_cents, e.spent_on, e.note, e.category_id, c.name AS category_name,
   e.payment_method_id, pm.name AS payment_method_name, ${entryAccountSql("e", "pm")} AS account_id, acct.name AS account_name,
-  u.name AS entered_by_name, e.created_at, e.receipt_name, e.receipt_type, e.receipt_size, e.needs_review, e.vendor, e.locked
+  u.name AS entered_by_name, e.created_at, ${receiptColumnsSql("e", "expense")}, e.needs_review, e.vendor, e.locked
   FROM expenses e
   JOIN expense_categories c ON c.id = e.category_id
   LEFT JOIN payment_methods pm ON pm.id = e.payment_method_id
@@ -967,7 +980,7 @@ const EXPENSE_SELECT = `SELECT e.id, e.amount_cents, e.spent_on, e.note, e.categ
   JOIN users u ON u.id = e.entered_by`;
 
 const INVESTMENT_SELECT = `SELECT i.id, i.amount_cents, i.invested_on, i.note, i.investor_name, i.investor_user_id,
-  u.name AS entered_by_name, i.created_at, i.receipt_name, i.receipt_type, i.receipt_size, i.needs_review, i.locked
+  u.name AS entered_by_name, i.created_at, ${receiptColumnsSql("i", "investment")}, i.needs_review, i.locked
   FROM investments i
   JOIN users u ON u.id = i.entered_by`;
 
@@ -980,7 +993,7 @@ const REVENUE_SELECT = `SELECT r.id, r.amount_cents, r.received_on, r.note, r.co
   LEFT JOIN payment_methods pm ON pm.id = r.payment_method_id
   LEFT JOIN accounts acct ON acct.id = ${entryAccountSql("r", "pm")}`;
 
-type ExpenseRow = {
+type ExpenseRow = ReceiptColumns & {
   id: string;
   amount_cents: number;
   spent_on: string;
@@ -989,9 +1002,6 @@ type ExpenseRow = {
   category_name: string;
   entered_by_name: string;
   created_at: string;
-  receipt_name: string | null;
-  receipt_type: string | null;
-  receipt_size: number | null;
   needs_review: number;
   vendor: string | null;
   payment_method_id: string | null;
@@ -1005,7 +1015,7 @@ function assertExpenseUnlocked(row: ExpenseRow) {
   if (Number(row.locked) === 1) throw new InputError("That expense is locked and cannot be changed.");
 }
 
-type InvestmentRow = {
+type InvestmentRow = ReceiptColumns & {
   id: string;
   amount_cents: number;
   invested_on: string;
@@ -1014,9 +1024,6 @@ type InvestmentRow = {
   investor_user_id: string | null;
   entered_by_name: string;
   created_at: string;
-  receipt_name: string | null;
-  receipt_type: string | null;
-  receipt_size: number | null;
   needs_review: number;
   locked: number;
 };
@@ -1151,6 +1158,7 @@ function expenseJson(row: ExpenseRow, log: ActivityEntry[] = []) {
     receiptName: row.receipt_name,
     receiptType: row.receipt_type,
     receiptSize: row.receipt_size == null ? null : numberOf(row.receipt_size),
+    receipts: receiptsOf(row),
     needsReview: Number(row.needs_review) === 1,
     paymentMethodId: row.payment_method_id ?? null,
     paymentMethodName: row.payment_method_name ?? "",
@@ -1198,7 +1206,8 @@ const investmentReceipts: ReceiptBook = {
 async function storeReceipt(c: Context<AppEnv>, book: ReceiptBook) {
   const id = c.req.param("id");
   if (!id) throw new InputError(book.missing, 404);
-  const current = await c.get("db").prepare(`SELECT id, receipt_key, receipt_name, ${book.dateColumn} AS day FROM ${book.table} WHERE id = ?`)
+  const db = c.get("db");
+  const current = await db.prepare(`SELECT id, receipt_key, receipt_name, ${book.dateColumn} AS day FROM ${book.table} WHERE id = ?`)
     .bind(id)
     .first<{ id: string; receipt_key: string | null; receipt_name: string | null; day: string }>();
   if (!current) throw new InputError(book.missing, 404);
@@ -1208,40 +1217,62 @@ async function storeReceipt(c: Context<AppEnv>, book: ReceiptBook) {
   if (file.size > 5 * 1024 * 1024) throw new InputError("Receipts must be 5 MB or smaller.");
   const allowed = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
   if (!allowed.has(file.type)) throw new InputError("Use a JPG, PNG, WEBP, or PDF receipt.");
-  const key = `${book.folder}/${id}/${crypto.randomUUID()}`;
+  const full = `Up to ${MAX_RECEIPTS} receipts fit on one ${book.kind}.`;
+  if (current.receipt_key && (await extraReceiptsOf(db, book.kind, id)).length + 1 >= MAX_RECEIPTS) throw new InputError(full);
+  const fileId = crypto.randomUUID();
+  const key = `${book.folder}/${id}/${fileId}`;
+  const receiptName = file.name.slice(0, 180);
   await c.env.RECEIPTS.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   try {
-    await c.get("db").prepare(`UPDATE ${book.table} SET receipt_key = ?, receipt_name = ?, receipt_type = ?, receipt_size = ? WHERE id = ?`)
-      .bind(key, file.name.slice(0, 180), file.type, file.size, id)
+    const first = await db.prepare(
+      `UPDATE ${book.table} SET receipt_key = ?, receipt_name = ?, receipt_type = ?, receipt_size = ?
+       WHERE id = ? AND (receipt_key IS NULL OR receipt_key = '')`,
+    )
+      .bind(key, receiptName, file.type, file.size, id)
       .run();
+    if (!first.meta.changes) {
+      const added = await db.prepare(
+        `INSERT INTO extra_receipts (id, entity_kind, entity_id, file_key, file_name, file_type, file_size, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (SELECT COUNT(*) FROM extra_receipts WHERE entity_kind = ? AND entity_id = ?) < ?`,
+      )
+        .bind(fileId, book.kind, id, key, receiptName, file.type, file.size, new Date().toISOString(), book.kind, id, MAX_RECEIPTS - 1)
+        .run();
+      if (!added.meta.changes) throw new InputError(full);
+    }
   } catch (error) {
     await c.env.RECEIPTS.delete(key);
     throw error;
   }
-  if (current.receipt_key) await c.env.RECEIPTS.delete(current.receipt_key);
-  const receiptName = file.name.slice(0, 180);
-  const previous = current.receipt_name || "—";
-  const base = current.receipt_key && previous === receiptName ? `Receipt: replaced ${receiptName}` : changeDetail([{ label: "Receipt", before: previous, after: receiptName }]);
-  const detail = await withClosedMonth(c.get("db"), base, [current.day]);
+  const base = current.receipt_key ? `Receipt: added ${receiptName}` : changeDetail([{ label: "Receipt", before: "—", after: receiptName }]);
+  const detail = await withClosedMonth(db, base, [current.day]);
   if (detail) {
-    await recordActivity(c.get("db"), { kind: book.kind, entityId: id, actorName: c.get("user").name, action: "updated", detail });
+    await recordActivity(db, { kind: book.kind, entityId: id, actorName: c.get("user").name, action: "updated", detail });
   }
-  return c.json({ receiptName, receiptType: file.type, receiptSize: file.size });
+  return c.json({ id: fileId, receiptName, receiptType: file.type, receiptSize: file.size });
 }
 
 async function openReceipt(c: Context<AppEnv>, book: ReceiptBook) {
   const id = c.req.param("id");
   if (!id) throw new InputError(book.missing, 404);
-  const row = await c.get("db").prepare(`SELECT receipt_key, receipt_name, receipt_type FROM ${book.table} WHERE id = ?`)
+  const db = c.get("db");
+  const row = await db.prepare(`SELECT receipt_key, receipt_name, receipt_type FROM ${book.table} WHERE id = ?`)
     .bind(id)
     .first<{ receipt_key: string | null; receipt_name: string | null; receipt_type: string | null }>();
   if (!row?.receipt_key) throw new InputError(book.empty, 404);
-  const object = await c.env.RECEIPTS.get(row.receipt_key);
+  let file = { key: row.receipt_key, name: row.receipt_name, type: row.receipt_type };
+  const wanted = c.req.query("file");
+  if (wanted && wanted !== receiptIdOf(row.receipt_key)) {
+    const extra = (await extraReceiptsOf(db, book.kind, id)).find((item) => item.id === wanted);
+    if (!extra) throw new InputError("That receipt is no longer here.", 404);
+    file = { key: extra.file_key, name: extra.file_name, type: extra.file_type };
+  }
+  const object = await c.env.RECEIPTS.get(file.key);
   if (!object) throw new InputError("That receipt file is missing.", 404);
-  const filename = (row.receipt_name ?? "receipt").replace(/[^\w.\- ()]+/g, "_").slice(0, 120);
+  const filename = (file.name ?? "receipt").replace(/[^\w.\- ()]+/g, "_").slice(0, 120);
   return new Response(object.body, {
     headers: {
-      "Content-Type": row.receipt_type || object.httpMetadata?.contentType || "application/octet-stream",
+      "Content-Type": file.type || object.httpMetadata?.contentType || "application/octet-stream",
       "Content-Disposition": `inline; filename="${filename}"`,
       "Cache-Control": "private, max-age=3600",
     },
@@ -1251,24 +1282,32 @@ async function openReceipt(c: Context<AppEnv>, book: ReceiptBook) {
 async function clearReceipt(c: Context<AppEnv>, book: ReceiptBook) {
   const id = c.req.param("id");
   if (!id) throw new InputError(book.missing, 404);
-  const row = await c.get("db").prepare(`SELECT receipt_key, receipt_name, ${book.dateColumn} AS day FROM ${book.table} WHERE id = ?`)
+  const db = c.get("db");
+  const row = await db.prepare(`SELECT receipt_key, receipt_name, ${book.dateColumn} AS day FROM ${book.table} WHERE id = ?`)
     .bind(id)
     .first<{ receipt_key: string | null; receipt_name: string | null; day: string }>();
   if (!row) throw new InputError(book.missing, 404);
-  if (row.receipt_key) {
-    await c.env.RECEIPTS.delete(row.receipt_key);
-    const detail = await withClosedMonth(c.get("db"), `Receipt: removed ${row.receipt_name || "file"}`, [row.day]);
-    if (detail) {
-      await recordActivity(c.get("db"), {
-        kind: book.kind,
-        entityId: id,
-        actorName: c.get("user").name,
-        action: "updated",
-        detail,
-      });
-    }
+  if (!row.receipt_key) return c.json({ ok: true });
+  const extras = await extraReceiptsOf(db, book.kind, id);
+  const wanted = c.req.query("file") || receiptIdOf(row.receipt_key);
+  let removed: { key: string; name: string | null };
+  if (wanted === receiptIdOf(row.receipt_key)) {
+    removed = { key: row.receipt_key, name: row.receipt_name };
+    const next = extras[0];
+    const promote = db.prepare(`UPDATE ${book.table} SET receipt_key = ?, receipt_name = ?, receipt_type = ?, receipt_size = ? WHERE id = ?`)
+      .bind(next?.file_key ?? null, next?.file_name ?? null, next?.file_type ?? null, next?.file_size ?? null, id);
+    await db.batch(next ? [promote, db.prepare("DELETE FROM extra_receipts WHERE id = ?").bind(next.id)] : [promote]);
+  } else {
+    const extra = extras.find((item) => item.id === wanted);
+    if (!extra) throw new InputError("That receipt is no longer here.", 404);
+    removed = { key: extra.file_key, name: extra.file_name };
+    await db.prepare("DELETE FROM extra_receipts WHERE id = ?").bind(extra.id).run();
   }
-  await c.get("db").prepare(`UPDATE ${book.table} SET receipt_key = NULL, receipt_name = NULL, receipt_type = NULL, receipt_size = NULL WHERE id = ?`).bind(id).run();
+  await c.env.RECEIPTS.delete(removed.key);
+  const detail = await withClosedMonth(db, `Receipt: removed ${removed.name || "file"}`, [row.day]);
+  if (detail) {
+    await recordActivity(db, { kind: book.kind, entityId: id, actorName: c.get("user").name, action: "updated", detail });
+  }
   return c.json({ ok: true });
 }
 
@@ -1305,6 +1344,7 @@ function investmentJson(row: InvestmentRow, log: ActivityEntry[] = []) {
     receiptName: row.receipt_name,
     receiptType: row.receipt_type,
     receiptSize: row.receipt_size == null ? null : numberOf(row.receipt_size),
+    receipts: receiptsOf(row),
     needsReview: Number(row.needs_review) === 1,
     locked: Number(row.locked) === 1,
     log,

@@ -6,7 +6,7 @@ function visible(rect: DOMRect): boolean {
 }
 
 function firstVisible(selectors: string[]): Element | undefined {
-  return selectors.map((selector) => document.querySelector(selector)).find((node) => node && visible(node.getBoundingClientRect()));
+  return selectors.map((selector) => document.querySelector(selector)).find((node) => node && visible(node.getBoundingClientRect())) ?? undefined;
 }
 
 function bump(target: Element) {
@@ -93,6 +93,27 @@ export function flyPays(amountLabel: string): void {
       chip.className = "pays-flight";
       chip.textContent = amountLabel;
       flyNode(fromEl.getBoundingClientRect(), toEl.getBoundingClientRect(), chip, () => bump(toEl), 800);
+    }),
+  );
+}
+
+/** Slides an amount from one total to another, such as bank to cash. */
+export function flyBetween(fromSelector: string, toSelector: string, cents: number): void {
+  window.requestAnimationFrame(() =>
+    window.requestAnimationFrame(() => {
+      const fromEl = document.querySelector(fromSelector);
+      const toEl = document.querySelector(toSelector);
+      if (!fromEl || !toEl) return;
+      if (reduced()) {
+        bump(toEl);
+        return;
+      }
+      const from = fromEl.getBoundingClientRect();
+      const chip = document.createElement("span");
+      chip.className = "money-flight";
+      chip.textContent = money(cents);
+      bump(fromEl);
+      flyNode(new DOMRect(from.left + from.width / 2 - 30, from.top + from.height / 2 - 12, 60, 24), toEl.getBoundingClientRect(), chip, () => bump(toEl));
     }),
   );
 }

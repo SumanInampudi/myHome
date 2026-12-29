@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerE
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { confirmClosedMonth } from "../closedMonth";
-import { ReceiptLink } from "../components/ledger/ReceiptLink";
+import { ReceiptGallery } from "../components/ledger/ReceiptSet";
 import { reviewLines } from "../components/ledger/ReviewThread";
 import { Banner, Button, Icon, PageHeader, useTitle } from "../components/ui";
 import { CategoryLabel } from "../components/NamedLabel";
 import { apiBook, entryHref, kindLabel, type EntryKind } from "../entryLinks";
-import { formatDateLong, formatDateTime, money } from "../format";
-import type { LedgerLog } from "../types";
+import { moneyPlain, maskAmounts, formatDateLong, formatDateTime, money } from "../format";
+import type { LedgerLog, Receipt } from "../types";
 import { useLoad } from "../useLoad";
 
 type Item = {
@@ -20,6 +20,7 @@ type Item = {
   note: string;
   enteredByName: string;
   receiptName: string | null;
+  receipts: Receipt[];
   log: LedgerLog[];
 };
 
@@ -78,7 +79,7 @@ export function ReviewDeck() {
     try {
       await api(`/api/${apiBook(current.kind)}/${current.id}/review`, { method: "PATCH", body: JSON.stringify({ needsReview: false }) });
       setCleared((value) => value + 1);
-      setMessage(`Cleared: ${current.label} · ${money(current.amountCents)}`);
+      setMessage(`Cleared: ${current.label} · ${moneyPlain(current.amountCents)}`);
       window.setTimeout(() => {
         setItems((list) => list.filter((item) => item.id !== current.id));
         setIndex((value) => value % Math.max(1, items.length - 1));
@@ -185,7 +186,7 @@ export function ReviewDeck() {
       {failure ? <Banner tone="error">{failure}</Banner> : null}
       {message ? (
         <p className="deck-status" aria-live="polite">
-          {message}
+          {maskAmounts(message)}
         </p>
       ) : null}
       {!loading && !current ? (
@@ -221,13 +222,14 @@ export function ReviewDeck() {
             <h2>{current.kind === "expense" ? <CategoryLabel name={current.label} /> : current.label}</h2>
             <p className="deck-meta">
               {formatDateLong(current.date)} · entered by {current.enteredByName}
-              {current.receiptName ? (
-                <>
-                  {" · "}
-                  <ReceiptLink kind={current.kind === "investment" ? "investments" : "expenses"} id={current.id} name={current.receiptName} />
-                </>
-              ) : null}
             </p>
+            <ReceiptGallery
+              compact
+              book={current.kind === "investment" ? "investments" : "expenses"}
+              entryId={current.id}
+              receipts={current.receipts}
+              title={`${current.label} · ${money(current.amountCents)}`}
+            />
             {current.note ? <p className="deck-note">{current.note}</p> : null}
             <ol className="review-log">
               {thread.length === 0 ? <li className="quiet">No review notes yet.</li> : null}
@@ -235,7 +237,7 @@ export function ReviewDeck() {
                 <li key={`${entry.at}-${position}`}>
                   <span>{entry.detail.startsWith("Note:") ? `Note by ${entry.actorName}` : `Updated by ${entry.actorName}`}</span>
                   {entry.at ? <time>{formatDateTime(entry.at)}</time> : null}
-                  <p>{entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail}</p>
+                  <p>{maskAmounts(entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail)}</p>
                 </li>
               ))}
             </ol>

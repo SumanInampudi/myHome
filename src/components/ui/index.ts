@@ -2,7 +2,7 @@ export { AuthFrame } from "./AuthFrame";
 export { BrandLockup } from "./BrandLockup";
 export { Banner } from "./Banner";
 export { BarList } from "./BarList";
-export { Boot, Empty } from "./Empty";
+export { Boot, Empty, Skeleton } from "./Empty";
 export { BottomSheet } from "./BottomSheet";
 export { Button } from "./Button";
 export { DataTable, type Column } from "./DataTable";

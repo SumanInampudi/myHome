@@ -1,12 +1,14 @@
 import { type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
-import { formatDateShort, todayISO } from "../format";
+import { formatDateShort, setAmountsHidden, todayISO } from "../format";
+import { useAmountsHidden } from "../hideAmounts";
 import { PhoneNav } from "./PhoneNav";
 import { ThemePicker } from "./ThemePicker";
 import { Icon } from "./ui";
 import { BrandMark } from "./ui/BrandMark";
 
 export function Shell({ children }: { children: ReactNode }) {
+  const amountsHidden = useAmountsHidden();
   return (
     <div className="app-shell phone-shell">
       <header className="top-banner">
@@ -20,6 +22,16 @@ export function Shell({ children }: { children: ReactNode }) {
           </NavLink>
           <div className="header-tools">
             <time className="header-date" dateTime={todayISO()}>{formatDateShort(todayISO())}</time>
+            <button
+              type="button"
+              className={amountsHidden ? "icon-btn amounts-toggle on" : "icon-btn amounts-toggle"}
+              aria-label={amountsHidden ? "Show amounts" : "Hide amounts"}
+              title={amountsHidden ? "Show amounts" : "Hide amounts"}
+              aria-pressed={amountsHidden}
+              onClick={() => setAmountsHidden(!amountsHidden)}
+            >
+              <Icon name={amountsHidden ? "eyeoff" : "eye"} />
+            </button>
             <NavLink to="/books/search" className="icon-btn" aria-label="Search" title="Search">
               <Icon name="search" />
             </NavLink>

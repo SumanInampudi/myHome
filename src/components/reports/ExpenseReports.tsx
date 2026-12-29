@@ -1,3 +1,4 @@
+import { useChartReplay } from "./useChartReplay";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
@@ -169,8 +170,10 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
   const hiddenTypes = byType.length - visibleTypes.length;
   const hiddenCents = byType.slice(visibleTypes.length).reduce((sum, row) => sum + row.totalCents, 0);
 
+  const replay = useChartReplay(`${period}-${from}-${to}`);
+
   return (
-    <div className="expense-reports">
+    <div className="expense-reports" ref={replay}>
       {loading && !data ? <Boot inline label="Loading expenses…" /> : null}
       {error ? (
         <>

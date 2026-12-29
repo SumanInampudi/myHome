@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { ReceiptGallery } from "../components/ledger/ReceiptSet";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
-import { Banner, BottomSheet, Button, Icon, PageHeader, useTitle } from "../components/ui";
+import { Banner, BottomSheet, Button, Icon, PageHeader, useTitle, Skeleton } from "../components/ui";
 import { CategoryLabel } from "../components/NamedLabel";
 import { entryHref } from "../entryLinks";
 import { addMonths, formatDateLong, formatMonthLong, money, todayISO } from "../format";
+import { isImageReceipt, receiptCountLabel, receiptUrl, type ReceiptBook } from "../receipts";
+import type { Receipt } from "../types";
 import { useLoad } from "../useLoad";
 
 type Tile = {
@@ -17,10 +20,15 @@ type Tile = {
   note: string;
   receiptName: string | null;
   receiptType: string | null;
+  receipts: Receipt[];
 };
 
 type Wall = { month: string; months: string[]; tiles: Tile[] };
 type Show = "all" | "expense" | "investment" | "missing";
+
+function bookOf(tile: Tile): ReceiptBook {
+  return tile.kind === "expense" ? "expenses" : "investments";
+}
 
 export function Receipts() {
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
@@ -37,7 +45,6 @@ export function Receipts() {
   const withReceipt = (data?.tiles ?? []).filter((tile) => tile.receiptName).length;
   const months = [...new Set([month, ...(data?.months ?? [])])].sort().reverse();
   const detail = tiles.find((tile) => `${tile.kind}-${tile.id}` === openKey) ?? null;
-  const detailSrc = detail ? `/api/${detail.kind === "expense" ? "expenses" : "investments"}/${detail.id}/receipt` : "";
 
   return (
     <div className="page">
@@ -78,24 +85,26 @@ export function Receipts() {
           </Button>
         ))}
       </div>
-      {loading && !data ? <p className="empty">Loading receipts…</p> : null}
+      {loading && !data ? <Skeleton label="Loading receipts…" /> : null}
       {data && tiles.length === 0 ? <p className="empty">Nothing to show for {formatMonthLong(month)}.</p> : null}
       {tiles.length > 0 ? (
         <PeekList>
           {tiles.map((tile) => {
-            const src = `/api/${tile.kind === "expense" ? "expenses" : "investments"}/${tile.id}/receipt`;
-            const image = tile.receiptType?.startsWith("image/");
+            const thumb = tile.receipts.find(isImageReceipt);
             return (
               <PeekRow
                 key={`${tile.kind}-${tile.id}`}
                 title={tile.kind === "expense" ? <CategoryLabel name={tile.label} /> : tile.label}
-                meta={tile.receiptName ? tile.receiptName : "No receipt"}
+                meta={tile.receipts.length > 1 ? `${receiptCountLabel(tile.receipts.length)} · ${tile.receipts.map((receipt) => receipt.name).join(", ")}` : tile.receiptName || "No receipt"}
                 value={money(tile.amountCents)}
                 lead={
-                  tile.receiptName && image ? (
-                    <img src={src} alt="" />
+                  tile.receipts.length ? (
+                    <span className="receipt-wall-lead">
+                      {thumb ? <img src={receiptUrl(bookOf(tile), tile.id, thumb)} alt="" /> : <span>PDF</span>}
+                      {tile.receipts.length > 1 ? <small className="receipt-more">+{tile.receipts.length - 1}</small> : null}
+                    </span>
                   ) : (
-                    <span>{tile.receiptName ? "PDF" : "—"}</span>
+                    <span>—</span>
                   )
                 }
                 onOpen={() => setOpenKey(`${tile.kind}-${tile.id}`)}
@@ -108,10 +117,8 @@ export function Receipts() {
       <BottomSheet open={Boolean(detail)} title={detail ? money(detail.amountCents) : "Receipt"} dialog onClose={() => setOpenKey(null)}>
         {detail ? (
           <div className="detail-sheet">
-            {detail.receiptName ? (
-              <a className="detail-receipt" href={detailSrc} target="_blank" rel="noreferrer">
-                {detail.receiptType?.startsWith("image/") ? <img src={detailSrc} alt={`Receipt ${detail.receiptName}`} /> : <span>{detail.receiptName}</span>}
-              </a>
+            {detail.receipts.length ? (
+              <ReceiptGallery book={bookOf(detail)} entryId={detail.id} receipts={detail.receipts} title={`${detail.label} · ${money(detail.amountCents)}`} />
             ) : (
               <p className="empty">No receipt on this entry.</p>
             )}

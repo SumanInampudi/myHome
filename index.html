@@ -8,6 +8,7 @@
       (function () {
         var colors = {
           flag: "#0f141c",
+          daylight: "#f4f7f2",
           harbor: "#07111f",
           ember: "#160e0b",
           orchid: "#140816",
@@ -31,7 +32,7 @@
         } catch (e) {}
         document.documentElement.dataset.theme = "dark";
         document.documentElement.dataset.palette = palette;
-        document.documentElement.style.colorScheme = "dark";
+        document.documentElement.style.colorScheme = palette === "daylight" ? "light" : "dark";
         var meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute("content", colors[palette]);
       })();

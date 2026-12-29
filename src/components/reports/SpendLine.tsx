@@ -51,7 +51,7 @@ export function SpendLine({
       ) : (
         <>
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="Expense spend over time">
-            <path className="spend-line-path" d={path} />
+            <path className="spend-line-path" d={path} pathLength={1} />
             {points.map((point) => {
               const on = point.key === picked;
               const peakPoint = point.key === peakKey && point.totalCents > 0;

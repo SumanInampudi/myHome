@@ -5,8 +5,8 @@ import { askConfirm, type ConfirmOptions } from "../confirm";
 import { documentsChanged, expiryText } from "../documentAlerts";
 import { EmptyLeaf } from "../components/EmptyLeaf";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
-import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
-import { formatDateLong, formatDateTime, money, paiseToInput } from "../format";
+import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
+import { maskAmounts, formatDateLong, formatDateTime, money, paiseToInput } from "../format";
 import { useLoad } from "../useLoad";
 
 type DocFile = { id: string; version: number; name: string; type: string; size: number; uploadedByName: string; uploadedAt: string };
@@ -264,7 +264,7 @@ export function Documents() {
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {loading && !data ? <p className="empty">Loading documents…</p> : null}
+      {loading && !data ? <Skeleton label="Loading documents…" /> : null}
 
       {data && docs.length > 0 ? (
         <div className="doc-tools">
@@ -486,7 +486,7 @@ export function Documents() {
                         {ACTION_LABELS[row.action] ?? row.action} by {row.actorName}
                       </span>
                       <time>{formatDateTime(row.at)}</time>
-                      {row.detail ? <p>{row.detail}</p> : null}
+                      {row.detail ? <p>{maskAmounts(row.detail)}</p> : null}
                     </li>
                   ))}
                 </ol>

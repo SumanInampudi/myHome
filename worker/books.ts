@@ -4,6 +4,7 @@ import { istStartUtc, numberOf, optionalDay } from "./db";
 import { InputError } from "./errors";
 import { closedMonthList, istMonth, parseMonth, shiftMonth } from "./months";
 import { addDays, csvText, mondayOf, rupeesPlain, slashDate } from "./pure";
+import { receiptColumnsSql, receiptsOf, type ReceiptColumns } from "./receipts";
 import { istToday } from "./reports";
 import type { AppEnv, BookDb } from "./types";
 
@@ -11,6 +12,14 @@ type Kind = "expense" | "investment" | "revenue";
 
 function kindOf(value: unknown): Kind {
   return value === "investment" || value === "revenue" ? value : "expense";
+}
+
+function receiptCells(origin: string, book: string, row: Record<string, string | number | null>): [string, string] {
+  const receipts = receiptsOf(row as unknown as ReceiptColumns);
+  return [
+    receipts.map((receipt) => receipt.name).join("; "),
+    receipts.map((receipt) => `${origin}/api/${book}/${row.id}/receipt?file=${encodeURIComponent(receipt.id)}`).join(" "),
+  ];
 }
 
 export function registerBooks(app: Hono<AppEnv>) {
@@ -23,28 +32,26 @@ export function registerBooks(app: Hono<AppEnv>) {
     const [tiles, months] = await Promise.all([
       db
         .prepare(
-          `SELECT kind, id, amount_cents, day, label, note, receipt_name, receipt_type FROM (
+          `SELECT kind, id, amount_cents, day, label, note, receipt_key, receipt_name, receipt_type, receipt_size, extra_receipts FROM (
              SELECT 'expense' AS kind, e.id AS id, e.amount_cents AS amount_cents, e.spent_on AS day, c.name AS label, e.note AS note,
-               e.receipt_name AS receipt_name, e.receipt_type AS receipt_type, e.created_at AS created_at
+               ${receiptColumnsSql("e", "expense")}, e.created_at AS created_at
              FROM expenses e JOIN expense_categories c ON c.id = e.category_id
              WHERE e.spent_on >= ? AND e.spent_on < ?
              UNION ALL
-             SELECT 'investment', i.id, i.amount_cents, i.invested_on, i.investor_name, i.note, i.receipt_name, i.receipt_type, i.created_at
+             SELECT 'investment', i.id, i.amount_cents, i.invested_on, i.investor_name, i.note, ${receiptColumnsSql("i", "investment")}, i.created_at
              FROM investments i
              WHERE i.invested_on >= ? AND i.invested_on < ?
            )
            ORDER BY day DESC, created_at DESC`,
         )
         .bind(start, end, start, end)
-        .all<{
+        .all<ReceiptColumns & {
           kind: string;
           id: string;
           amount_cents: number;
           day: string;
           label: string;
           note: string;
-          receipt_name: string | null;
-          receipt_type: string | null;
         }>(),
       db
         .prepare(
@@ -67,6 +74,7 @@ export function registerBooks(app: Hono<AppEnv>) {
         note: row.note ?? "",
         receiptName: row.receipt_name,
         receiptType: row.receipt_type,
+        receipts: receiptsOf(row),
       })),
     });
   });
@@ -81,23 +89,23 @@ export function registerBooks(app: Hono<AppEnv>) {
     const [rows, expenseLogs, investmentLogs, revenueLogs, closedMonths] = await Promise.all([
       db
         .prepare(
-          `SELECT kind, id, amount_cents, day, label, note, entered_by_name, receipt_name FROM (
+          `SELECT kind, id, amount_cents, day, label, note, entered_by_name, receipt_key, receipt_name, receipt_type, receipt_size, extra_receipts FROM (
              SELECT 'expense' AS kind, e.id AS id, e.amount_cents AS amount_cents, e.spent_on AS day, c.name AS label, e.note AS note,
-               u.name AS entered_by_name, e.receipt_name AS receipt_name
+               u.name AS entered_by_name, ${receiptColumnsSql("e", "expense")}
              FROM expenses e JOIN expense_categories c ON c.id = e.category_id JOIN users u ON u.id = e.entered_by
              WHERE e.needs_review = 1
              UNION ALL
-             SELECT 'investment', i.id, i.amount_cents, i.invested_on, i.investor_name, i.note, u.name, i.receipt_name
+             SELECT 'investment', i.id, i.amount_cents, i.invested_on, i.investor_name, i.note, u.name, ${receiptColumnsSql("i", "investment")}
              FROM investments i JOIN users u ON u.id = i.entered_by
              WHERE i.needs_review = 1
              UNION ALL
-             SELECT 'revenue', r.id, r.amount_cents, r.received_on, c.name, r.note, u.name, NULL
+             SELECT 'revenue', r.id, r.amount_cents, r.received_on, c.name, r.note, u.name, NULL, NULL, NULL, NULL, NULL
              FROM revenues r JOIN revenue_components c ON c.id = r.component_id JOIN users u ON u.id = r.entered_by
              WHERE r.needs_review = 1
            )
            ORDER BY day ASC, kind`,
         )
-        .all<{
+        .all<ReceiptColumns & {
           kind: string;
           id: string;
           amount_cents: number;
@@ -105,7 +113,6 @@ export function registerBooks(app: Hono<AppEnv>) {
           label: string;
           note: string;
           entered_by_name: string;
-          receipt_name: string | null;
         }>(),
       logsByEntity(db, "expense"),
       logsByEntity(db, "investment"),
@@ -126,6 +133,7 @@ export function registerBooks(app: Hono<AppEnv>) {
           note: row.note ?? "",
           enteredByName: row.entered_by_name,
           receiptName: row.receipt_name,
+          receipts: receiptsOf(row),
           log: logs[kind].get(row.id) ?? [],
         };
       }),
@@ -155,7 +163,7 @@ export function registerBooks(app: Hono<AppEnv>) {
     if (book === "expenses") {
       const filter = range("e.spent_on");
       const { results } = await c.get("db").prepare(
-        `SELECT e.id, e.spent_on, c.name AS category_name, e.amount_cents, pm.name AS payment_method_name, e.note, e.receipt_name, u.name AS entered_by_name, e.needs_review
+        `SELECT e.id, e.spent_on, c.name AS category_name, e.amount_cents, pm.name AS payment_method_name, e.note, ${receiptColumnsSql("e", "expense")}, u.name AS entered_by_name, e.needs_review
          FROM expenses e JOIN expense_categories c ON c.id = e.category_id
          LEFT JOIN payment_methods pm ON pm.id = e.payment_method_id
          JOIN users u ON u.id = e.entered_by
@@ -171,8 +179,7 @@ export function registerBooks(app: Hono<AppEnv>) {
           rupeesPlain(numberOf(row.amount_cents)),
           String(row.payment_method_name ?? ""),
           row.note ?? "",
-          row.receipt_name ?? "",
-          row.receipt_name ? `${origin}/api/expenses/${row.id}/receipt` : "",
+          ...receiptCells(origin, "expenses", row),
           row.entered_by_name,
           Number(row.needs_review) === 1 ? "Yes" : "",
         ]);
@@ -180,7 +187,7 @@ export function registerBooks(app: Hono<AppEnv>) {
     } else if (book === "investments") {
       const filter = range("i.invested_on");
       const { results } = await c.get("db").prepare(
-        `SELECT i.id, i.invested_on, i.investor_name, i.amount_cents, i.note, i.receipt_name, u.name AS entered_by_name, i.needs_review
+        `SELECT i.id, i.invested_on, i.investor_name, i.amount_cents, i.note, ${receiptColumnsSql("i", "investment")}, u.name AS entered_by_name, i.needs_review
          FROM investments i JOIN users u ON u.id = i.entered_by
          ${filter.sql} ORDER BY i.invested_on, i.created_at`,
       )
@@ -193,8 +200,7 @@ export function registerBooks(app: Hono<AppEnv>) {
           row.investor_name,
           rupeesPlain(numberOf(row.amount_cents)),
           row.note ?? "",
-          row.receipt_name ?? "",
-          row.receipt_name ? `${origin}/api/investments/${row.id}/receipt` : "",
+          ...receiptCells(origin, "investments", row),
           row.entered_by_name,
           Number(row.needs_review) === 1 ? "Yes" : "",
         ]);

@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { PeekList, PeekRow } from "../components/PeekList";
-import { Banner, Button, Icon, PageHeader, useTitle } from "../components/ui";
+import { Banner, Button, Icon, PageHeader, useTitle, Skeleton } from "../components/ui";
 import type { IconName } from "../components/ui/Icon";
 import { formatDate, money } from "../format";
 import { useLoad } from "../useLoad";
@@ -89,7 +89,7 @@ export function Search() {
       {!query ? (
         <p className="empty search-hint">Try an amount like 4500, a word from a note like “plumber”, a type like “Groceries”, or a person’s name.</p>
       ) : found.loading && !found.data ? (
-        <p className="empty">Searching…</p>
+        <Skeleton label="Searching…" />
       ) : hits.length === 0 ? (
         <p className="empty">Nothing matches “{query}”.</p>
       ) : (

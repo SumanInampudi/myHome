@@ -5,7 +5,7 @@ function reduceMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function CountMoney({ cents, fromZero = false }: { cents: number; fromZero?: boolean }) {
+export function CountMoney({ cents, fromZero = false, splitPaise = false }: { cents: number; fromZero?: boolean; splitPaise?: boolean }) {
   const [shown, setShown] = useState(fromZero ? 0 : cents);
   const fromRef = useRef(fromZero ? 0 : cents);
 
@@ -31,5 +31,13 @@ export function CountMoney({ cents, fromZero = false }: { cents: number; fromZer
     return () => cancelAnimationFrame(frame);
   }, [cents]);
 
-  return <>{money(shown)}</>;
+  const text = money(shown);
+  const dot = text.lastIndexOf(".");
+  if (!splitPaise || dot < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, dot)}
+      <small className="money-paise">{text.slice(dot)}</small>
+    </>
+  );
 }

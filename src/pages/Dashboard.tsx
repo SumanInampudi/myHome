@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { banksOf, type Account } from "../accounts";
 import { api } from "../api";
+import { CountMoney } from "../components/CountMoney";
 import { Banner, Boot, Button, Icon, useTitle } from "../components/ui";
 import { expiryText, useDocumentAlerts } from "../documentAlerts";
 import { money } from "../format";
@@ -58,10 +59,10 @@ export function Dashboard() {
         <h1>Overview</h1>
       </header>
 
-      <section className="worth-card" aria-label="Financial overview">
+      <section className={netCents < 0 ? "worth-card down" : "worth-card"} aria-label="Financial overview">
         <div className="worth-hero">
           <span>Net</span>
-          <strong className={netCents < 0 ? "out" : "in"}>{money(netCents)}</strong>
+          <strong className={netCents < 0 ? "out" : "in"}><CountMoney cents={netCents} fromZero splitPaise /></strong>
           <small>Bank + Cash</small>
           <p className="worth-after">
             After I settle

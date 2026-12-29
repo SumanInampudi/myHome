@@ -24,6 +24,8 @@ export type LedgerLog = {
   at: string;
 };
 
+export type Receipt = { id: string; name: string; type: string; size: number | null };
+
 export type Expense = {
   id: string;
   amountCents: number;
@@ -37,6 +39,7 @@ export type Expense = {
   receiptName: string | null;
   receiptType: string | null;
   receiptSize: number | null;
+  receipts: Receipt[];
   paymentMethodId: string | null;
   paymentMethodName: string;
   accountId: string;
@@ -57,6 +60,7 @@ export type Investment = {
   receiptName: string | null;
   receiptType: string | null;
   receiptSize: number | null;
+  receipts: Receipt[];
   needsReview: boolean;
   locked: boolean;
   log: LedgerLog[];

@@ -10,14 +10,17 @@ import { EntryMenu, NoteName } from "../components/ledger/EntryMenu";
 import { LockControl } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
 import { EmptyLeaf } from "../components/EmptyLeaf";
-import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
-import { formatDateLong, money, paiseToInput, todayISO } from "../format";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
+import { useUndo } from "../components/UndoToast";
+import { moneyPlain, formatDateLong, money, paiseToInput, todayISO } from "../format";
 import type { NamedOption, Revenue as RevenueEntry } from "../types";
 import { useFocusEntry } from "../useFocusEntry";
 import { useLoad } from "../useLoad";
 import { useStickyBannerOffset } from "../useStickyBanner";
 
 type RevenuePage = { entries: RevenueEntry[]; components: NamedOption[]; paymentMethods: NamedOption[]; closedMonths: string[] };
+
+const NEW_COMPONENT = "__new";
 
 export function Revenue() {
   const navigate = useNavigate();
@@ -29,6 +32,9 @@ export function Revenue() {
   const [receivedOn, setReceivedOn] = useState(todayISO);
   const [note, setNote] = useState("");
   const [componentId, setComponentId] = useState("");
+  const [newComponentOpen, setNewComponentOpen] = useState(false);
+  const [newComponentName, setNewComponentName] = useState("");
+  const [creatingComponent, setCreatingComponent] = useState(false);
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -38,6 +44,7 @@ export function Revenue() {
   const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [savedCue, setSavedCue] = useState(false);
+  const { offerUndo, undoToast } = useUndo(reload);
   const [lockPopId, setLockPopId] = useState<string | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const cueTimer = useRef<number | null>(null);
@@ -130,6 +137,29 @@ export function Revenue() {
     setAmount("");
     setNote("");
     setReceivedOn(todayISO());
+    setNewComponentOpen(false);
+    setNewComponentName("");
+  }
+
+  async function createComponent() {
+    const name = newComponentName.trim();
+    if (name.length < 2) {
+      setFormError("Enter a component name (at least 2 characters).");
+      return;
+    }
+    setCreatingComponent(true);
+    setFormError("");
+    try {
+      const created = await api<NamedOption>("/api/revenue-components", { method: "POST", body: JSON.stringify({ name }) });
+      await reload({ silent: true });
+      setComponentId(created.id);
+      setNewComponentOpen(false);
+      setNewComponentName("");
+    } catch (err) {
+      setFormError(errorMessage(err, "Could not add that component."));
+    } finally {
+      setCreatingComponent(false);
+    }
   }
 
   function beginAdd(day = selectedDay ?? todayISO()) {
@@ -207,6 +237,7 @@ export function Revenue() {
         setSelectedDay(receivedOn);
         setCalendarMonth(receivedOn.slice(0, 7));
         flashSaved();
+        offerUndo(`/api/revenues/${saved.id}/undo`, `${moneyPlain(saved.amountCents)} · ${saved.componentName}`);
       }
       await reload();
       if (!editingId) {
@@ -254,16 +285,65 @@ export function Revenue() {
           <span>Amount</span>
           <RupeeInput ref={amountRef} required value={amount} onChange={setAmount} />
         </label>
-        <label className="exp-field exp-category">
-          <span>Component</span>
-          <select required aria-label="Component" value={componentId} onChange={(event) => setComponentId(event.target.value)}>
-            {data?.components.map((component) => (
-              <option key={component.id} value={component.id}>
-                {component.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {newComponentOpen || data?.components.length === 0 ? (
+          <div className="exp-field exp-category exp-new-component">
+            <span>New component</span>
+            <div className="exp-new-component-row">
+              <input
+                autoFocus
+                aria-label="New component name"
+                placeholder="e.g. Bonus"
+                maxLength={40}
+                value={newComponentName}
+                disabled={creatingComponent}
+                onChange={(event) => setNewComponentName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void createComponent();
+                  }
+                }}
+              />
+              <Button size="small" tone="primary" disabled={creatingComponent} onClick={() => void createComponent()}>
+                {creatingComponent ? "…" : "Add"}
+              </Button>
+              {data?.components.length ? (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Cancel new component"
+                  title="Cancel"
+                  onClick={() => {
+                    setNewComponentOpen(false);
+                    setNewComponentName("");
+                  }}
+                >
+                  <Icon name="x" />
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <label className="exp-field exp-category">
+            <span>Component</span>
+            <select
+              required
+              aria-label="Component"
+              value={componentId}
+              onChange={(event) => {
+                if (event.target.value === NEW_COMPONENT) setNewComponentOpen(true);
+                else setComponentId(event.target.value);
+              }}
+            >
+              {data?.components.map((component) => (
+                <option key={component.id} value={component.id}>
+                  {component.name}
+                </option>
+              ))}
+              <option value={NEW_COMPONENT}>＋ New component…</option>
+            </select>
+          </label>
+        )}
         <label className="exp-field exp-category">
           <span>Received as</span>
           <select required aria-label="Received as" value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.target.value)}>
@@ -306,6 +386,7 @@ export function Revenue() {
 
   return (
     <div className="page">
+      {undoToast}
       <PageHeader
         title="Revenue"
         lede={loading ? "Loading…" : `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${money(total)}${reviewCount ? ` · ${reviewCount} to review` : ""}`}
@@ -314,7 +395,7 @@ export function Revenue() {
             <Link className="btn ghost" to="/books/revenue-components">
               <Icon name="tag" /> Components
             </Link>
-            <Button tone="primary" className="btn-icon" onClick={() => beginAdd()} disabled={adding} aria-label="New revenue" title="New revenue">
+            <Button tone="primary" className="btn-icon" onClick={() => beginAdd()} disabled={adding} aria-label="Add revenue" title="Add revenue">
               <Icon name="plus" />
             </Button>
           </div>
@@ -322,7 +403,7 @@ export function Revenue() {
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError ? <Banner tone="error">{formError}</Banner> : null}
-      {loading ? <p className="empty">Loading revenue…</p> : null}
+      {loading ? <Skeleton label="Loading revenue…" /> : null}
       <ExpenseCalendar
         mode="in"
         month={calendarMonth}
@@ -339,8 +420,6 @@ export function Revenue() {
           setEditing(null);
         }}
         onSelectDay={openDay}
-        onEmptyAdd={() => beginAdd(calendarMonth === today.slice(0, 7) ? today : `${calendarMonth}-01`)}
-        emptyAddLabel="Add revenue"
       />
       {selectedDay ? (
         <section className="day-panel" aria-label={`Revenue on ${formatDateLong(selectedDay)}`}>
@@ -362,11 +441,6 @@ export function Revenue() {
                   <b data-day-total={selectedDay}>{money(selectedDayIn)}</b>
                 </span>
               </div>
-            </div>
-            <div className="form-actions">
-              <Button tone="primary" className="btn-icon" onClick={() => beginAdd(selectedDay)} disabled={adding && receivedOn === selectedDay} aria-label="Add revenue" title="Add revenue">
-                <Icon name="plus" />
-              </Button>
             </div>
           </header>
           <ul className="day-panel-list">
@@ -412,12 +486,6 @@ export function Revenue() {
                   ) : null}
                 </li>
             ))}
-            <li className="day-add-row">
-              <button type="button" className="day-add-btn in" onClick={() => beginAdd(selectedDay)} disabled={adding && receivedOn === selectedDay && !editing}>
-                <Icon name="plus" />
-                <span>Add revenue for {formatDateLong(selectedDay)}</span>
-              </button>
-            </li>
           </ul>
         </section>
       ) : null}

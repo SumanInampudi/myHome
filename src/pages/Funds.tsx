@@ -4,7 +4,7 @@ import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { LockControl } from "../components/ledger/RowActions";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
-import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
+import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
 import { formatDateLong, formatDateShort, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
 
@@ -265,7 +265,7 @@ export function Funds() {
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError && !sheet ? <Banner tone="error">{formError}</Banner> : null}
-      {loading && !data ? <p className="empty">Loading investments…</p> : null}
+      {loading && !data ? <Skeleton label="Loading investments…" /> : null}
       {data && funds.length === 0 ? <p className="empty">No investments yet.</p> : null}
       {funds.length > 0 ? (
         <div className="fund-cards">

@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { BackButton } from "../components/ui/BackButton";
-import { Banner, Button, Icon, useTitle } from "../components/ui";
-import { addMonths, formatDate, formatMonthLong, money, todayISO } from "../format";
+import { Banner, Button, Icon, Skeleton, useTitle } from "../components/ui";
+import { addMonths, areAmountsHidden, formatDate, formatMonthLong, money, todayISO, withAmountsShown } from "../format";
 import { useLoad } from "../useLoad";
 
 type Line = { name: string; totalCents: number };
@@ -158,6 +159,8 @@ export function Statement() {
   const made = useRef<{ data: unknown; file: File } | null>(null);
   const [sharing, setSharing] = useState<"idle" | "making" | "ready">("idle");
   const [notice, setNotice] = useState("");
+  const copyRef = useRef<HTMLDivElement>(null);
+  const [exporting, setExporting] = useState(false);
 
   function go(delta: number) {
     setNotice("");
@@ -189,7 +192,20 @@ export function Statement() {
       setSharing("making");
       try {
         const { statementPdf } = await import("../statementPdf");
-        const blob = await statementPdf(sheets[0]);
+        let blob: Blob;
+        if (areAmountsHidden()) {
+          // A shared statement always carries the real amounts.
+          try {
+            withAmountsShown(() => flushSync(() => setExporting(true)));
+            const shown = copyRef.current?.querySelector<HTMLElement>(".statement");
+            if (!shown) throw new Error("No statement");
+            blob = await statementPdf(shown);
+          } finally {
+            setExporting(false);
+          }
+        } else {
+          blob = await statementPdf(sheets[0]);
+        }
         file = new File([blob], `My Pocket statement ${period}.pdf`, { type: "application/pdf" });
         made.current = { data: ready, file };
       } catch {
@@ -216,6 +232,12 @@ export function Statement() {
     setSharing("idle");
     setNotice("This device can’t share files, so the PDF was downloaded.");
   }
+
+  const view = monthData ? (
+    <Body sheet={monthData} period={formatMonthLong(month)} />
+  ) : yearData ? (
+    <Body sheet={yearData} period={String(yearData.year)} months={yearData.months} />
+  ) : null;
 
   return (
     <div className="page statement-page">
@@ -244,11 +266,14 @@ export function Statement() {
       </div>
       {notice ? <p className="statement-tip print-hide">{notice}</p> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {!ready && !error ? <p className="empty">Preparing the statement…</p> : null}
-      <div ref={holder}>
-        {monthData ? <Body sheet={monthData} period={formatMonthLong(month)} /> : null}
-        {yearData ? <Body sheet={yearData} period={String(yearData.year)} months={yearData.months} /> : null}
-      </div>
+      {!ready && !error ? <Skeleton label="Preparing the statement…" /> : null}
+      <div ref={holder}>{view}</div>
+      {exporting ? (
+        <div ref={copyRef} className="statement-copy" aria-hidden="true">
+          {monthData ? <Body sheet={monthData} period={formatMonthLong(month)} /> : null}
+          {yearData ? <Body sheet={yearData} period={String(yearData.year)} months={yearData.months} /> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -6,7 +6,9 @@ import { App } from "./App";
 import { ConfirmHost } from "./confirm";
 import { LoadLockProvider } from "./loadLock";
 import { ThemeProvider } from "./theme";
+import { UpdateNotice } from "./UpdateNotice";
 import "./styles.css";
+import "./polish.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing root");
@@ -18,6 +20,7 @@ createRoot(root).render(
         <LoadLockProvider>
           <AuthProvider>
             <App />
+            <UpdateNotice />
             <ConfirmHost />
           </AuthProvider>
         </LoadLockProvider>

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { formatDateTime } from "../../format";
+import { maskAmounts, formatDateTime } from "../../format";
 import type { LedgerLog } from "../../types";
 import { Icon } from "../ui/Icon";
 
@@ -75,7 +75,7 @@ export function HistoryTip({ entries }: { entries: LedgerLog[] }) {
                   {entry.detail.startsWith("Note:") ? "Note" : entry.action === "created" ? "Created" : "Modified"} by {entry.actorName}
                 </span>
                 {entry.at ? <time>{formatDateTime(entry.at)}</time> : null}
-                {entry.detail ? <p>{entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail}</p> : null}
+                {entry.detail ? <p>{maskAmounts(entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail)}</p> : null}
               </li>
             ))}
           </ol>

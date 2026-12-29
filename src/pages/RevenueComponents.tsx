@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
-import { Banner, BottomSheet, Button, Icon, PageHeader, SheetActions, useTitle } from "../components/ui";
+import { Banner, BottomSheet, Button, Icon, PageHeader, SheetActions, useTitle, Skeleton } from "../components/ui";
 import type { NamedOption } from "../types";
 import { useLoad } from "../useLoad";
 
@@ -91,7 +91,7 @@ export function RevenueComponents() {
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError && !sheetOpen ? <Banner tone="error">{formError}</Banner> : null}
-      {loading ? <p className="empty">Loading components…</p> : null}
+      {loading ? <Skeleton label="Loading components…" /> : null}
       {!loading && components.length === 0 && !adding ? <p className="empty">No revenue components yet.</p> : null}
       {components.length > 0 ? (
         <PeekList>

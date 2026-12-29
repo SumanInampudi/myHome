@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { accountName, AccountSelect, banksOf, CASH_ACCOUNT, MAIN_BANK, type Account } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
+import { flyBetween } from "../components/ledger/moneyFlight";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { entryHref } from "../entryLinks";
@@ -170,7 +171,12 @@ export function Cash() {
         body: JSON.stringify({ fromAccount, toAccount, movedOn, amount, note }),
       });
       setSheet(null);
-      await reload();
+      if (editing) {
+        await reload();
+      } else {
+        await reload({ silent: true });
+        flyBetween(`[data-account="${CSS.escape(fromAccount)}"]`, `[data-account="${CSS.escape(toAccount)}"]`, Math.round(Number(amount) * 100));
+      }
     } catch (err) {
       setFormError(errorMessage(err, "Could not save that transfer."));
     } finally {
@@ -238,6 +244,7 @@ export function Cash() {
             {accounts.map((account) => (
               <button
                 key={account.id}
+                data-account={account.id}
                 type="button"
                 className={account.id === data.account ? "account-card on" : "account-card"}
                 aria-pressed={account.id === data.account}

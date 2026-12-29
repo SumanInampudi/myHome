@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { CategoryFamily } from "../../categoryFamily";
 import type { LedgerLog } from "../../types";
-import { formatDateTime } from "../../format";
+import { maskAmounts, formatDateTime } from "../../format";
 import { Icon, type IconName } from "../ui/Icon";
 
 /** Only one category note open at a time. */
@@ -243,7 +243,7 @@ export function EntryMenu({
                     </span>
                     {entry.at ? <time>{formatDateTime(entry.at)}</time> : null}
                     {entry.detail ? (
-                      <p>{entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail}</p>
+                      <p>{maskAmounts(entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail)}</p>
                     ) : null}
                   </li>
                 ))}

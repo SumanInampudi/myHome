@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
-import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
+import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
 import { entryHref } from "../entryLinks";
 import { formatDateLong, money, paiseToInput, todayISO } from "../format";
 import { useLoad } from "../useLoad";
@@ -135,7 +135,7 @@ export function Assets() {
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError && !open ? <Banner tone="error">{formError}</Banner> : null}
-      {loading && !data ? <p className="empty">Loading assets…</p> : null}
+      {loading && !data ? <Skeleton label="Loading assets…" /> : null}
       {data && data.assets.length === 0 && !open ? <p className="empty">No assets yet.</p> : null}
       {data && data.assets.length > 0 ? (
         <PeekList>

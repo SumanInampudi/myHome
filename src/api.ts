@@ -1,3 +1,5 @@
+import { shrinkImage } from "./shrinkImage";
+
 export class ApiError extends Error {
   status: number;
 
@@ -89,7 +91,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export async function upload<T>(path: string, file: File, fields?: Record<string, string>): Promise<T> {
   const body = new FormData();
-  body.set("file", file);
+  body.set("file", await shrinkImage(file));
   for (const [key, value] of Object.entries(fields ?? {})) body.set(key, value);
 
   let response: Response;

@@ -4,6 +4,7 @@ export const THEME_KEY = "mypocket-theme";
 
 export const PALETTES = [
   { id: "flag", name: "Current", note: "Saffron, white, and green", swatch: ["#ff9933", "#ffffff", "#138808"] },
+  { id: "daylight", name: "Daylight", note: "Light, for bright outdoors", swatch: ["#f4f7f2", "#1f7a3a", "#c2410c"] },
   { id: "harbor", name: "Harbor", note: "Navy night, cyan charge", swatch: ["#07111f", "#2fd4f2", "#f0b45a"] },
   { id: "ember", name: "Ember", note: "Warm black, amber light", swatch: ["#160e0b", "#ff9f1c", "#ff6b4a"] },
   { id: "orchid", name: "Orchid", note: "Plum night, lilac charge", swatch: ["#140816", "#e0a6ff", "#ff7aa2"] },
@@ -33,6 +34,7 @@ const LEGACY_PALETTES: Record<string, PaletteId> = {
 
 const THEME_COLORS: Record<PaletteId, string> = {
   flag: "#0f141c",
+  daylight: "#f4f7f2",
   harbor: "#07111f",
   ember: "#160e0b",
   orchid: "#140816",
@@ -62,7 +64,7 @@ export function readPalette(): PaletteId {
 export function applyPalette(palette: PaletteId) {
   document.documentElement.dataset.theme = "dark";
   document.documentElement.dataset.palette = palette;
-  document.documentElement.style.colorScheme = "dark";
+  document.documentElement.style.colorScheme = palette === "daylight" ? "light" : "dark";
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", THEME_COLORS[palette]);
 }

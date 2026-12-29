@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api";
 import { SaveCancelled } from "../../closedMonth";
-import { formatDateTime } from "../../format";
+import { maskAmounts, formatDateTime } from "../../format";
 import type { LedgerLog } from "../../types";
 import { Button } from "../ui";
 
@@ -76,12 +76,12 @@ export function ReviewThread({
             <li key={`${entry.at}-${index}`}>
               <span>{entry.detail.startsWith("Note:") ? `Note by ${entry.actorName}` : `Updated by ${entry.actorName}`}</span>
               {entry.at ? <time>{formatDateTime(entry.at)}</time> : null}
-              <p>{entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail}</p>
+              <p>{maskAmounts(entry.detail.startsWith("Note:") ? entry.detail.slice(5).trim() : entry.detail)}</p>
             </li>
           ))}
         </ol>
       )}
-      {error ? <p className="form-error">{error}</p> : null}
+      {error ? <p className="form-error">{maskAmounts(error)}</p> : null}
       <textarea
         required
         minLength={2}

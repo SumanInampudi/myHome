@@ -1,11 +1,20 @@
-import { categoryIcon } from "../categoryIcon";
+import type { CSSProperties } from "react";
+import { categoryHue, categoryIcon } from "../categoryIcon";
 import { paymentIcon } from "../paymentIcon";
 import { Icon } from "./ui/Icon";
+
+export function CategoryBadge({ name }: { name: string }) {
+  return (
+    <span className="cat-badge" style={{ "--cat-h": categoryHue(name) } as CSSProperties} aria-hidden="true">
+      <Icon name={categoryIcon(name)} />
+    </span>
+  );
+}
 
 export function CategoryLabel({ name }: { name: string }) {
   return (
     <span className="named-label">
-      <Icon name={categoryIcon(name)} />
+      <CategoryBadge name={name} />
       <span>{name}</span>
     </span>
   );

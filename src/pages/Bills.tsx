@@ -4,7 +4,7 @@ import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { confirmClosedMonth } from "../closedMonth";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
-import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
+import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
 import { CategoryLabel } from "../components/NamedLabel";
 import { categoryIcon } from "../categoryIcon";
 import { entryHref } from "../entryLinks";
@@ -227,7 +227,7 @@ export function Bills() {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError && !billSheetOpen && !paying ? <Banner tone="error">{formError}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
-      {loading && !data ? <p className="empty">Loading bills…</p> : null}
+      {loading && !data ? <Skeleton label="Loading bills…" /> : null}
       {data && bills.length === 0 && !adding ? <p className="empty">No bills yet. Add rent, power, internet, or anything that repeats each month.</p> : null}
       {bills.length > 0 ? (
         <PeekList>

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, errorMessage } from "../../api";
 import { addMonths, formatDateLong, formatMonthLong, money, todayISO } from "../../format";
 import { useLoad } from "../../useLoad";
-import { Banner, Button } from "../ui";
+import { Banner, Button, Skeleton } from "../ui";
 import { CategoryLabel } from "../NamedLabel";
 
 type Flagged = {
@@ -89,7 +89,7 @@ export function MonthSheet() {
           <Button onClick={() => void reload()}>Try again</Button>
         </>
       ) : null}
-      {!ready && !error ? <p className="empty">Loading the month…</p> : null}
+      {!ready && !error ? <Skeleton label="Loading the month…" /> : null}
       {ready ? (
         <>
           <div className="ceo-numbers">

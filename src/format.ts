@@ -14,14 +14,72 @@ const inrWhole = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 0,
 });
 
+const HIDDEN_KEY = "mypocket-hide-amounts";
+const HIDDEN = "₹••••";
+const HIDDEN_SHORT = "₹••";
+const AMOUNT_IN_TEXT = /[-−]?₹\s?\d[\d,]*(?:\.\d+)?/g;
+
+function readHidden(): boolean {
+  try {
+    return localStorage.getItem(HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+let amountsHidden = readHidden();
+let revealing = false;
+const hiddenListeners = new Set<() => void>();
+
+export function areAmountsHidden(): boolean {
+  return amountsHidden;
+}
+
+export function setAmountsHidden(next: boolean): void {
+  amountsHidden = next;
+  try {
+    localStorage.setItem(HIDDEN_KEY, next ? "1" : "0");
+  } catch {
+    /* private mode */
+  }
+  hiddenListeners.forEach((listener) => listener());
+}
+
+export function onAmountsHidden(listener: () => void): () => void {
+  hiddenListeners.add(listener);
+  return () => hiddenListeners.delete(listener);
+}
+
+/** Runs a synchronous render with real amounts, for exports. */
+export function withAmountsShown<T>(run: () => T): T {
+  revealing = true;
+  try {
+    return run();
+  } finally {
+    revealing = false;
+  }
+}
+
+const masking = () => amountsHidden && !revealing;
+
+/** Hides rupee amounts written inside a sentence, such as a log entry. */
+export function maskAmounts(text: string): string {
+  return masking() ? text.replace(AMOUNT_IN_TEXT, HIDDEN) : text;
+}
+
+/** Always the real amount; pair with maskAmounts when showing it. */
+export function moneyPlain(paise: number): string {
+  return inr.format(paise / 100);
+}
+
 /** Stored amounts are paise. One rupee is 100 paise. */
 export function money(paise: number): string {
-  return inr.format(paise / 100);
+  return masking() ? HIDDEN : inr.format(paise / 100);
 }
 
 /** Calendar cells: whole rupees, no paise. */
 export function moneyWhole(paise: number): string {
-  return inrWhole.format(Math.round(paise / 100));
+  return masking() ? HIDDEN : inrWhole.format(Math.round(paise / 100));
 }
 
 function shortRupees(rupees: number): string {
@@ -33,6 +91,7 @@ function shortRupees(rupees: number): string {
 
 /** Compact calendar amounts on phone: ₹12K · ₹1L · ₹3Cr (whole units only). */
 export function moneyShort(paise: number): string {
+  if (masking()) return HIDDEN_SHORT;
   const sign = paise < 0 ? "−" : "";
   return `${sign}₹${shortRupees(Math.abs(Math.round(paise / 100)))}`;
 }
@@ -368,6 +427,7 @@ type ExpenseSearchFields = {
   spentOn: string;
   amountCents: number;
   receiptName?: string | null;
+  receipts?: { name: string }[];
   needsReview?: boolean;
   locked?: boolean;
   id?: string;
@@ -391,6 +451,7 @@ export function matchesExpenseSearch(query: string, entry: ExpenseSearchFields):
     longDate,
     amountText,
     entry.receiptName ?? "",
+    ...(entry.receipts ?? []).map((receipt) => receipt.name),
     entry.needsReview ? "review needs review" : "",
     entry.locked ? "locked" : "",
     entry.id ?? "",

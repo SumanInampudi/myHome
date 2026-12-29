@@ -1,3 +1,4 @@
+import { useChartReplay } from "./useChartReplay";
 import { useMemo, useState } from "react";
 import { api } from "../../api";
 import { money } from "../../format";
@@ -80,8 +81,10 @@ export function RevenueReports({ period, from, to }: { period: PeriodId; from: s
     setComponent((current) => (current === name ? null : name));
   }
 
+  const replay = useChartReplay(`${period}-${from}-${to}`);
+
   return (
-    <div className="revenue-reports">
+    <div className="revenue-reports" ref={replay}>
       {loading && !data ? <Boot inline label="Loading revenue…" /> : null}
       {error ? (
         <>

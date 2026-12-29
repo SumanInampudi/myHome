@@ -70,6 +70,7 @@ export async function statementPdf(sheet: HTMLElement): Promise<Blob> {
     onclone: (_doc, clone) => {
       clone.classList.add("statement-export");
       const top = clone.getBoundingClientRect().top;
+      clone.parentElement?.classList.remove("statement-copy");
       breaks = [...clone.querySelectorAll("header, section, tr, p, footer, .statement-numbers")]
         .map((node) => Math.round((node.getBoundingClientRect().bottom - top) * SCALE))
         .sort((a, b) => a - b);

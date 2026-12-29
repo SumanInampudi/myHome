@@ -1,22 +1,25 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type RefObject } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { banksOf, BankChips, CASH_ACCOUNT, isCashMethod, lastBank, rememberBank, type Account, type AccountList } from "../accounts";
-import { api, upload, errorMessage } from "../api";
+import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
-import { categoryIcon } from "../categoryIcon";
 import { paymentIcon } from "../paymentIcon";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
 import { CountMoney } from "../components/CountMoney";
 import { EmptyLeaf } from "../components/EmptyLeaf";
 import { flyMoney } from "../components/ledger/moneyFlight";
+import { ReceiptDraft, ReceiptGallery, ReceiptInput } from "../components/ledger/ReceiptSet";
+import { ReceiptViewer } from "../components/ledger/ReceiptViewer";
 import { ReviewThread } from "../components/ledger/ReviewThread";
 import { SiteCalendar } from "../components/ledger/SiteCalendar";
-import { CategoryLabel } from "../components/NamedLabel";
+import { CategoryBadge, CategoryLabel } from "../components/NamedLabel";
 import { DetailList } from "../components/PeekList";
+import { useUndo } from "../components/UndoToast";
 import { BottomSheet, Icon, IndianDateInput, RupeeInput, useTitle } from "../components/ui";
 import { SheetActions } from "../components/ui/SheetActions";
-import { formatDateLong, formatDateShort, formatDateTime, money, paiseToInput, shiftISODate, todayISO } from "../format";
-import type { Expense, NamedOption } from "../types";
+import { moneyPlain, maskAmounts, formatDateLong, formatDateShort, formatDateTime, money, paiseToInput, shiftISODate, todayISO } from "../format";
+import { deleteReceipt, isImageReceipt, MAX_RECEIPTS, pickReceipts, receiptCountLabel, receiptUrl, uploadReceipts } from "../receipts";
+import type { Expense, NamedOption, Receipt } from "../types";
 import { useLoad } from "../useLoad";
 
 type ExpensePage = { entries: Expense[]; categories: NamedOption[]; paymentMethods: NamedOption[]; closedMonths: string[] };
@@ -24,7 +27,6 @@ type DayTotals = { in: { date: string; count: number; amountCents: number }[] };
 
 const TYPE_CHIP_LIMIT = 3;
 const QUICK_AMOUNTS = ["1000", "2000", "5000", "10000"];
-const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
 function paymentShort(name: string): string {
   const key = name.trim().toLowerCase();
@@ -84,13 +86,7 @@ function typeChoices(categories: NamedOption[], frequentTypes: NamedOption[], sh
   return base;
 }
 
-function receiptFileOf(file: File | undefined | null): File | null {
-  if (!file) return null;
-  if (!RECEIPT_TYPES.includes(file.type) || file.size > 5 * 1024 * 1024) return null;
-  return file;
-}
-
-function receiptDrop(onFile: (file: File) => void, onError: (message: string) => void) {
+function receiptDrop(onFiles: (files: File[]) => void) {
   return {
     onDragOver(event: DragEvent<HTMLFormElement>) {
       if (!event.dataTransfer.types.includes("Files")) return;
@@ -104,9 +100,8 @@ function receiptDrop(onFile: (file: File) => void, onError: (message: string) =>
       if (!event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
       event.currentTarget.classList.remove("dragging");
-      const file = receiptFileOf(event.dataTransfer.files?.[0]);
-      if (file) onFile(file);
-      else onError("Drop a JPG, PNG, WEBP, or PDF under 5 MB.");
+      const files = [...(event.dataTransfer.files ?? [])];
+      if (files.length) onFiles(files);
     },
   };
 }
@@ -163,10 +158,10 @@ function SiteExpenseFields({
   onCategory,
   note,
   onNote,
-  file,
-  onFile,
-  fileKey,
-  existingReceipt,
+  files,
+  onFiles,
+  onDropFile,
+  editingEntry,
   onRemoveReceipt,
   paymentMethods,
   typeChips,
@@ -204,11 +199,11 @@ function SiteExpenseFields({
   onCategory: (value: string) => void;
   note: string;
   onNote: (value: string) => void;
-  file: File | null;
-  onFile: (value: File | null) => void;
-  fileKey: number;
-  existingReceipt?: { id: string; name: string } | null;
-  onRemoveReceipt?: () => void;
+  files: File[];
+  onFiles: (value: File[]) => void;
+  onDropFile: (index: number) => void;
+  editingEntry?: Expense | null;
+  onRemoveReceipt?: (receipt: Receipt) => void;
   paymentMethods: NamedOption[];
   typeChips: NamedOption[];
   hiddenTypeCount: number;
@@ -231,6 +226,8 @@ function SiteExpenseFields({
   detailsOpen: boolean;
   onDetailsOpen: (value: boolean) => void;
 }) {
+  const savedReceipts = editingEntry?.receipts ?? [];
+  const receiptCount = savedReceipts.length + files.length;
   return (
     <>
       {date !== undefined && onDate ? (
@@ -324,7 +321,7 @@ function SiteExpenseFields({
                 aria-pressed={categoryId === category.id}
                 onClick={() => onCategory(category.id)}
               >
-                <Icon name={categoryIcon(category.name)} />
+                <CategoryBadge name={category.name} />
                 {category.name}
               </button>
             ))}
@@ -366,29 +363,24 @@ function SiteExpenseFields({
       <section className="site-card" aria-label="Details">
         <button type="button" className="site-details-toggle" aria-expanded={detailsOpen} onClick={() => onDetailsOpen(!detailsOpen)}>
           <span>Note or receipt</span>
-          {note || file || existingReceipt ? <small>Added</small> : null}
+          {receiptCount > 1 ? <small>{receiptCountLabel(receiptCount)}</small> : note || receiptCount ? <small>Added</small> : null}
         </button>
         {detailsOpen ? (
           <div className="site-details-row">
             <input maxLength={400} placeholder="What was it for?" aria-label="Note" value={note} onChange={(event) => onNote(event.target.value)} />
-            <label className="site-receipt-btn" aria-label="Add receipt" title="Add receipt">
+            <label className={receiptCount >= MAX_RECEIPTS ? "site-receipt-btn full" : "site-receipt-btn"} title={receiptCount >= MAX_RECEIPTS ? `Up to ${MAX_RECEIPTS} receipts` : "Add receipts"}>
               <Icon name="camera" />
-              <input key={fileKey} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
+              <ReceiptInput onPick={onFiles} disabled={receiptCount >= MAX_RECEIPTS} />
             </label>
-            {file ? (
-              <span className="site-file">{file.name}</span>
-            ) : existingReceipt ? (
-              <span className="site-file site-file-existing">
-                <a href={`/api/expenses/${existingReceipt.id}/receipt`} target="_blank" rel="noreferrer">
-                  <Icon name="paperclip" /> {existingReceipt.name}
-                </a>
-                {onRemoveReceipt ? (
-                  <button className="text-btn" type="button" onClick={onRemoveReceipt}>
-                    Remove
-                  </button>
-                ) : null}
-              </span>
-            ) : null}
+            <ReceiptDraft
+              book="expenses"
+              entryId={editingEntry?.id}
+              saved={savedReceipts}
+              onRemoveSaved={onRemoveReceipt}
+              files={files}
+              onRemoveFile={onDropFile}
+              title={editingEntry ? `${editingEntry.categoryName} · ${money(editingEntry.amountCents)}` : "Expense"}
+            />
           </div>
         ) : null}
       </section>
@@ -397,6 +389,7 @@ function SiteExpenseFields({
 }
 
 export function Expenses() {
+  const [saveDone, setSaveDone] = useState(false);
   const { data, error, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
   const { data: revenueDays } = useLoad(() => api<DayTotals>("/api/day-totals"));
   const { data: balances, reload: reloadBalances } = useLoad(() => api<AccountList>("/api/accounts"));
@@ -416,11 +409,14 @@ export function Expenses() {
   const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [note, setNote] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [fileKey, setFileKey] = useState(0);
+  const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [saved, setSaved] = useState("");
+  const { offerUndo, undoToast } = useUndo(async () => {
+    setSaved("");
+    await reload({ silent: true });
+  });
   const [flashId, setFlashId] = useState<string | null>(null);
   const [lockPopId, setLockPopId] = useState<string | null>(null);
   const [dayGlow, setDayGlow] = useState(false);
@@ -435,8 +431,9 @@ export function Expenses() {
   const [sheetCategoryId, setSheetCategoryId] = useState("");
   const [sheetPaymentMethodId, setSheetPaymentMethodId] = useState("");
   const [sheetNote, setSheetNote] = useState("");
-  const [sheetFile, setSheetFile] = useState<File | null>(null);
-  const [sheetFileKey, setSheetFileKey] = useState(0);
+  const [sheetFiles, setSheetFiles] = useState<File[]>([]);
+  const [attaching, setAttaching] = useState(false);
+  const [receiptViewId, setReceiptViewId] = useState<string | null>(null);
   const [sheetSaving, setSheetSaving] = useState(false);
   const [sheetError, setSheetError] = useState("");
   const [showAllTypes, setShowAllTypes] = useState(false);
@@ -516,6 +513,7 @@ export function Expenses() {
     return map;
   }, [revenueDays?.in]);
   const detail = detailId ? entries.find((entry) => entry.id === detailId) ?? null : null;
+  const receiptView = receiptViewId ? entries.find((entry) => entry.id === receiptViewId && entry.receiptName) ?? null : null;
   const sheetOpen = sheetMode === "add" || Boolean(detail);
   const editingEntry = sheetMode === "edit" ? detail : null;
   const accounts = balances?.accounts ?? [];
@@ -655,9 +653,11 @@ export function Expenses() {
 
   function resetDraft(keepDate = true) {
     setAmount("");
+    setCategoryId("");
+    setPaymentMethodId("");
+    setShowAllTypes(false);
     setNote("");
-    setFile(null);
-    setFileKey((key) => key + 1);
+    setFiles([]);
     setNewTypeOpen(false);
     setNewTypeName("");
     setNewPayOpen(false);
@@ -668,8 +668,6 @@ export function Expenses() {
 
   function clearForm() {
     resetDraft(true);
-    setCategoryId("");
-    setPaymentMethodId("");
     setFormError("");
     setSaved("");
   }
@@ -681,8 +679,7 @@ export function Expenses() {
     setSheetPaymentMethodId("");
     setSheetBankId(lastBank(accounts));
     setSheetNote("");
-    setSheetFile(null);
-    setSheetFileKey((key) => key + 1);
+    setSheetFiles([]);
     setSheetShowAllTypes(false);
     setSheetNewTypeOpen(false);
     setSheetNewTypeName("");
@@ -725,8 +722,7 @@ export function Expenses() {
     setSheetPaymentMethodId(entry.paymentMethodId ?? "");
     setSheetBankId(banksOf(accounts).some((bank) => bank.id === entry.accountId) ? entry.accountId : lastBank(accounts));
     setSheetNote(entry.note);
-    setSheetFile(null);
-    setSheetFileKey((key) => key + 1);
+    setSheetFiles([]);
     setSheetShowAllTypes(false);
     setSheetNewTypeOpen(false);
     setSheetNewTypeName("");
@@ -798,13 +794,12 @@ export function Expenses() {
     paymentMethodId: string;
     bankId: string;
     note: string;
-    file: File | null;
+    files: File[];
     spentOn: string;
   }): Promise<{ entry: Expense; receiptNote: string }> {
     if (!options.spentOn) throw new Error("Choose a date.");
     if (!options.categoryId) throw new Error("Choose a type.");
     if (!options.paymentMethodId) throw new Error("Choose a payment method.");
-    if (options.file && options.file.size > 5 * 1024 * 1024) throw new Error("Receipts must be 5 MB or smaller.");
     const paise = amountToPaise(options.amount);
     if (paise == null) throw new Error("Enter an amount.");
     const previous = options.editingId ? entries.find((entry) => entry.id === options.editingId) : undefined;
@@ -829,14 +824,8 @@ export function Expenses() {
       }),
     });
     if (entry.accountId !== CASH_ACCOUNT) rememberBank(entry.accountId);
-    let receiptNote = "";
-    if (options.file) {
-      try {
-        await upload(`/api/expenses/${entry.id}/receipt`, options.file);
-      } catch (err) {
-        receiptNote = ` The receipt did not upload: ${errorMessage(err)}`;
-      }
-    }
+    const uploaded = await uploadReceipts("expenses", entry.id, options.files);
+    const receiptNote = uploaded.error ? ` ${uploaded.error}` : "";
     return { entry, receiptNote };
   }
 
@@ -854,11 +843,14 @@ export function Expenses() {
         paymentMethodId,
         bankId,
         note,
-        file,
+        files,
         spentOn,
       });
-      setSaved(`Saved ${money(entry.amountCents)} · ${entry.categoryName} · ${entry.paymentMethodName || "—"}.${receiptNote}`);
+      setSaved(`Saved ${moneyPlain(entry.amountCents)} · ${entry.categoryName} · ${entry.paymentMethodName || "—"}.${receiptNote}`);
+      offerUndo(`/api/expenses/${entry.id}/undo`, `${moneyPlain(entry.amountCents)} · ${entry.categoryName}`);
       resetDraft(true);
+      setSaveDone(true);
+      window.setTimeout(() => setSaveDone(false), 1400);
       setLinesOpen(true);
       await reload({ silent: true });
       setFlashId(entry.id);
@@ -888,12 +880,13 @@ export function Expenses() {
         paymentMethodId: sheetPaymentMethodId,
         bankId: sheetBankId,
         note: sheetNote,
-        file: sheetFile,
+        files: sheetFiles,
         spentOn: sheetSpentOn,
       });
       const verb = editingId ? "Updated" : "Saved";
       const moved = entry.spentOn !== spentOn ? ` Saved on ${formatDateLong(entry.spentOn)}.` : "";
-      setSaved(`${verb} ${money(entry.amountCents)} · ${entry.categoryName} · ${entry.paymentMethodName || "—"}.${moved}${receiptNote}`);
+      setSaved(`${verb} ${moneyPlain(entry.amountCents)} · ${entry.categoryName} · ${entry.paymentMethodName || "—"}.${moved}${receiptNote}`);
+      if (!editingId) offerUndo(`/api/expenses/${entry.id}/undo`, `${moneyPlain(entry.amountCents)} · ${entry.categoryName}`);
       closeSheets();
       resetSheetDraft();
       await reload({ silent: true });
@@ -908,36 +901,48 @@ export function Expenses() {
     }
   }
 
-  async function removeReceipt(entry: Expense) {
+  function addFiles(picked: File[]) {
+    const result = pickReceipts(picked, files.length);
+    setFiles((current) => [...current, ...result.files]);
+    setFormError(result.error);
+  }
+
+  function addSheetFiles(picked: File[]) {
+    const result = pickReceipts(picked, (editingEntry?.receipts.length ?? 0) + sheetFiles.length);
+    setSheetFiles((current) => [...current, ...result.files]);
+    setSheetError(result.error);
+  }
+
+  async function removeReceipt(entry: Expense, receipt: Receipt, setError: (message: string) => void) {
     if (!(await confirmClosedMonth([entry.spentOn], closedMonths))) return;
-    if (!(await askConfirm({ title: "Remove receipt", message: "Remove this receipt from the expense?", confirmLabel: "Remove", danger: true }))) return;
-    setSheetError("");
+    if (!(await askConfirm({ title: "Remove receipt", message: `Remove ${receipt.name}? The expense stays.`, confirmLabel: "Remove receipt", danger: true }))) return;
+    setError("");
     try {
-      await api(`/api/expenses/${entry.id}/receipt`, { method: "DELETE" });
+      await deleteReceipt("expenses", entry.id, receipt);
       await reload({ silent: true });
     } catch (err) {
-      setSheetError(errorMessage(err, "Could not remove that receipt."));
+      setError(errorMessage(err, "Could not remove that receipt."));
     }
   }
 
-  async function attachReceipt(entry: Expense, picked: File) {
+  async function attachReceipts(entry: Expense, picked: File[]) {
     if (entry.locked) {
       setDetailError("That expense is locked and cannot be changed.");
       return;
     }
-    if (!receiptFileOf(picked)) {
-      setDetailError("Choose a JPG, PNG, WEBP, or PDF under 5 MB.");
-      return;
-    }
+    const result = pickReceipts(picked, entry.receipts.length);
+    setDetailError(result.error);
+    if (!result.files.length) return;
     if (!(await confirmClosedMonth([entry.spentOn], closedMonths))) return;
-    setDetailError("");
+    setAttaching(true);
     try {
-      await upload(`/api/expenses/${entry.id}/receipt`, picked);
+      const uploaded = await uploadReceipts("expenses", entry.id, result.files);
+      if (uploaded.error) setDetailError(uploaded.error);
       setClipNodId(entry.id);
       await reload({ silent: true });
       window.setTimeout(() => setClipNodId((id) => (id === entry.id ? null : id)), 500);
-    } catch (err) {
-      setDetailError(errorMessage(err, "Could not attach that receipt."));
+    } finally {
+      setAttaching(false);
     }
   }
 
@@ -965,7 +970,8 @@ export function Expenses() {
 
   return (
     <div className="site-mode">
-      {error ? <p className="site-alert">{error}</p> : null}
+      {undoToast}
+      {error ? <p className="site-alert">{maskAmounts(error)}</p> : null}
       <div className="site-daybar">
         <button type="button" className="site-cal-nav" aria-label="Previous day" onClick={() => selectDay(shiftISODate(spentOn, -1))}>
           <Icon name="prev" />
@@ -1004,9 +1010,9 @@ export function Expenses() {
           className="site-form receipt-drop"
           onSubmit={(event) => void onSubmit(event)}
           {...receiptDrop((picked) => {
-            setFile(picked);
+            addFiles(picked);
             setDetailsOpen(true);
-          }, setFormError)}
+          })}
         >
           <SiteExpenseFields
             amount={amount}
@@ -1017,9 +1023,9 @@ export function Expenses() {
             onCategory={setCategoryId}
             note={note}
             onNote={setNote}
-            file={file}
-            onFile={setFile}
-            fileKey={fileKey}
+            files={files}
+            onFiles={addFiles}
+            onDropFile={(index) => setFiles((current) => current.filter((_, at) => at !== index))}
             paymentMethods={paymentMethods}
             typeChips={typeChips}
             hiddenTypeCount={hiddenTypeCount}
@@ -1044,10 +1050,10 @@ export function Expenses() {
             pocket={pocketBase ? { ...pocketBase, bankId } : undefined}
             onBank={setBankId}
           />
-          {formError ? <p className="site-alert">{formError}</p> : null}
+          {formError ? <p className="site-alert">{maskAmounts(formError)}</p> : null}
           {saved ? (
             <p className="site-saved">
-              <Icon name="check" /> {saved}
+              <Icon name="check" /> {maskAmounts(saved)}
             </p>
           ) : null}
           <div className="site-form-actions">
@@ -1055,17 +1061,21 @@ export function Expenses() {
               <Icon name="refresh" />
               Clear
             </button>
-            <button className="site-save" type="submit" disabled={saving || !categoryId || !paymentMethodId}>
-              <Icon name="save" />
-              {saving ? "Saving…" : "Save"}
+            <button
+              className={saveDone ? "site-save done" : !saving && categoryId && paymentMethodId && amountToPaise(amount) != null ? "site-save ready" : "site-save"}
+              type="submit"
+              disabled={saving || !categoryId || !paymentMethodId}
+            >
+              <Icon name={saveDone ? "check" : "save"} />
+              {saveDone ? "Saved" : saving ? "Saving…" : "Save"}
             </button>
           </div>
         </form>
       ) : null}
-      {!isToday && formError ? <p className="site-alert">{formError}</p> : null}
+      {!isToday && formError ? <p className="site-alert">{maskAmounts(formError)}</p> : null}
       {!isToday && saved ? (
         <p className="site-saved">
-          <Icon name="check" /> {saved}
+          <Icon name="check" /> {maskAmounts(saved)}
         </p>
       ) : null}
       <section className={dayGlow ? "site-lines site-card day-glow" : "site-lines site-card"}>
@@ -1113,6 +1123,7 @@ export function Expenses() {
           ) : null}
           {dayLines.map((entry) => {
             const payIcon = paymentIcon(entry.paymentMethodName);
+            const thumb = entry.receipts.find(isImageReceipt);
             return (
               <li
                 key={entry.id}
@@ -1122,8 +1133,17 @@ export function Expenses() {
                 <div className="site-line">
                   <span>
                     <span className="site-line-head">
-                      {entry.receiptName && entry.receiptType?.startsWith("image/") ? (
-                        <img className="site-line-thumb" src={`/api/expenses/${entry.id}/receipt`} alt="" />
+                      {thumb ? (
+                        <button
+                          type="button"
+                          className="site-line-thumb-btn"
+                          aria-label={`View ${entry.receipts.length > 1 ? receiptCountLabel(entry.receipts.length) : "receipt"} for ${entry.categoryName} ${money(entry.amountCents)}`}
+                          title={entry.receipts.length > 1 ? `View ${receiptCountLabel(entry.receipts.length)}` : "View receipt"}
+                          onClick={() => (setReceiptViewId(entry.id))}
+                        >
+                          <img className="site-line-thumb" src={receiptUrl("expenses", entry.id, thumb)} alt="" />
+                          {entry.receipts.length > 1 ? <small className="receipt-more">+{entry.receipts.length - 1}</small> : null}
+                        </button>
                       ) : null}
                       <button
                         type="button"
@@ -1131,7 +1151,7 @@ export function Expenses() {
                         onClick={() => openLine(entry)}
                         aria-label={`${entry.categoryName} ${money(entry.amountCents)}`}
                       >
-                        <Icon name={categoryIcon(entry.categoryName)} />
+                        <CategoryBadge name={entry.categoryName} />
                         <span className="site-line-name">{entry.categoryName}</span>
                       </button>
                       {payIcon ? (
@@ -1139,8 +1159,23 @@ export function Expenses() {
                           <Icon name={payIcon} />
                         </span>
                       ) : null}
-                      {entry.receiptName ? (
-                        <span className={clipNodId === entry.id ? "site-tiny-icon clip-nod" : "site-tiny-icon"} title={entry.receiptName} aria-label="Receipt">
+                      {entry.receipts.length && !thumb && entry.receipts.length > 1 ? (
+                        <button
+                          type="button"
+                          className={clipNodId === entry.id ? "site-tiny-icon receipt-clip clip-nod" : "site-tiny-icon receipt-clip"}
+                          title={entry.receipts.map((receipt) => receipt.name).join(", ")}
+                          aria-label={`View ${receiptCountLabel(entry.receipts.length)}`}
+                          onClick={() => (setReceiptViewId(entry.id))}
+                        >
+                          <Icon name="paperclip" />
+                          <small>{entry.receipts.length}</small>
+                        </button>
+                      ) : entry.receipts.length ? (
+                        <span
+                          className={clipNodId === entry.id ? "site-tiny-icon clip-nod" : "site-tiny-icon"}
+                          title={entry.receipts.map((receipt) => receipt.name).join(", ")}
+                          aria-label={receiptCountLabel(entry.receipts.length)}
+                        >
                           <Icon name="paperclip" />
                         </span>
                       ) : null}
@@ -1197,6 +1232,16 @@ export function Expenses() {
         </ul>
         ) : null}
       </section>
+      {receiptView ? (
+        <ReceiptViewer
+          book="expenses"
+          entryId={receiptView.id}
+          receipts={receiptView.receipts}
+          start={Math.max(0, receiptView.receipts.findIndex(isImageReceipt))}
+          title={`${receiptView.categoryName} · ${money(receiptView.amountCents)}`}
+          onClose={() => setReceiptViewId(null)}
+        />
+      ) : null}
       <BottomSheet
         open={sheetOpen}
         title={sheetTitle}
@@ -1209,9 +1254,9 @@ export function Expenses() {
             className="site-form site-sheet-form receipt-drop"
             onSubmit={(event) => void onSheetSubmit(event)}
             {...receiptDrop((picked) => {
-              setSheetFile(picked);
+              addSheetFiles(picked);
               setSheetDetailsOpen(true);
-            }, setSheetError)}
+            })}
           >
             <SiteExpenseFields
               date={sheetSpentOn}
@@ -1224,11 +1269,11 @@ export function Expenses() {
               onCategory={setSheetCategoryId}
               note={sheetNote}
               onNote={setSheetNote}
-              file={sheetFile}
-              onFile={setSheetFile}
-              fileKey={sheetFileKey}
-              existingReceipt={editingEntry?.receiptName ? { id: editingEntry.id, name: editingEntry.receiptName } : null}
-              onRemoveReceipt={editingEntry ? () => void removeReceipt(editingEntry) : undefined}
+              files={sheetFiles}
+              onFiles={addSheetFiles}
+              onDropFile={(index) => setSheetFiles((current) => current.filter((_, at) => at !== index))}
+              editingEntry={editingEntry}
+              onRemoveReceipt={editingEntry ? (receipt) => void removeReceipt(editingEntry, receipt, setSheetError) : undefined}
               paymentMethods={paymentMethods}
               typeChips={sheetTypeChips}
               hiddenTypeCount={hiddenTypeCount}
@@ -1257,7 +1302,7 @@ export function Expenses() {
               }
               onBank={setSheetBankId}
             />
-            {sheetError ? <p className="site-alert">{sheetError}</p> : null}
+            {sheetError ? <p className="site-alert">{maskAmounts(sheetError)}</p> : null}
             <SheetActions
               saving={sheetSaving}
               onCancel={() => {
@@ -1274,15 +1319,14 @@ export function Expenses() {
           </form>
         ) : detail ? (
           <div className="detail-sheet">
-            {detail.receiptName ? (
-              <a className="detail-receipt" href={`/api/expenses/${detail.id}/receipt`} target="_blank" rel="noreferrer">
-                {detail.receiptType?.startsWith("image/") ? (
-                  <img src={`/api/expenses/${detail.id}/receipt`} alt={`Receipt ${detail.receiptName}`} />
-                ) : (
-                  <span>{detail.receiptName}</span>
-                )}
-              </a>
-            ) : null}
+            <ReceiptGallery
+              book="expenses"
+              entryId={detail.id}
+              receipts={detail.receipts}
+              title={`${detail.categoryName} · ${money(detail.amountCents)}`}
+              onRemove={detail.locked ? undefined : (receipt) => void removeReceipt(detail, receipt, setDetailError)}
+            />
+            {attaching ? <p className="receipt-draft-count" aria-live="polite">Uploading receipts…</p> : null}
             <DetailList
               rows={[
                 { label: "Type", value: <CategoryLabel name={detail.categoryName} /> },
@@ -1294,7 +1338,7 @@ export function Expenses() {
                 ...(detail.needsReview ? [{ label: "Review", value: "Needs review" }] : []),
               ]}
             />
-            {detailError ? <p className="site-alert">{detailError}</p> : null}
+            {detailError ? <p className="site-alert">{maskAmounts(detailError)}</p> : null}
             <div className="detail-actions">
               <button
                 className={detailPanel === "history" ? "icon-btn active" : "icon-btn"}
@@ -1316,19 +1360,13 @@ export function Expenses() {
               >
                 <Icon name="flag" />
               </button>
-              {!detail.locked && !detail.receiptName ? (
-                <label className="icon-btn" title="Attach receipt">
+              {!detail.locked && detail.receipts.length < MAX_RECEIPTS ? (
+                <label className="icon-btn" title={detail.receipts.length ? "Add more receipts" : "Attach receipts"}>
                   <Icon name="paperclip" />
-                  <input
-                    className="sr-only"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
-                    aria-label="Attach receipt"
-                    onChange={(event) => {
-                      const picked = event.target.files?.[0];
-                      event.target.value = "";
-                      if (picked) void attachReceipt(detail, picked);
-                    }}
+                  <ReceiptInput
+                    label={detail.receipts.length ? "Add more receipts" : "Attach receipts"}
+                    disabled={attaching}
+                    onPick={(picked) => void attachReceipts(detail, picked)}
                   />
                 </label>
               ) : null}
@@ -1366,7 +1404,7 @@ export function Expenses() {
                         {row.detail.startsWith("Note:") ? "Note" : row.action === "created" ? "Created" : "Modified"} by {row.actorName}
                       </span>
                       {row.at ? <time>{formatDateTime(row.at)}</time> : null}
-                      {row.detail ? <p>{row.detail.startsWith("Note:") ? row.detail.slice(5).trim() : row.detail}</p> : null}
+                      {row.detail ? <p>{maskAmounts(row.detail.startsWith("Note:") ? row.detail.slice(5).trim() : row.detail)}</p> : null}
                     </li>
                   ))}
                 </ol>

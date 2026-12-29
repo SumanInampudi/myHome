@@ -3,8 +3,8 @@ import { createPortal } from "react-dom";
 import mark from "../brand/archive/logo-icon.svg";
 
 type LoadLockApi = {
-  beginLoad: () => void;
-  endLoad: () => void;
+  beginLoad: (first?: boolean) => void;
+  endLoad: (first?: boolean) => void;
 };
 
 const LoadLockContext = createContext<LoadLockApi>({
@@ -18,8 +18,9 @@ export function useLoadLock() {
 
 export function LoadLockProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState(0);
-  const beginLoad = useCallback(() => setPending((n) => n + 1), []);
-  const endLoad = useCallback(() => setPending((n) => Math.max(0, n - 1)), []);
+  const [opening, setOpening] = useState(0);
+  const beginLoad = useCallback((first?: boolean) => (first ? setOpening : setPending)((n) => n + 1), []);
+  const endLoad = useCallback((first?: boolean) => (first ? setOpening : setPending)((n) => Math.max(0, n - 1)), []);
   const value = useMemo(() => ({ beginLoad, endLoad }), [beginLoad, endLoad]);
   const locked = pending > 0;
 
@@ -35,6 +36,7 @@ export function LoadLockProvider({ children }: { children: ReactNode }) {
   return (
     <LoadLockContext.Provider value={value}>
       {children}
+      {opening > 0 && !locked ? createPortal(<div className="load-bar" role="progressbar" aria-label="Loading" />, document.body) : null}
       {locked
         ? createPortal(
             <div className="load-lock" role="alertdialog" aria-modal="true" aria-busy="true" aria-live="polite">
