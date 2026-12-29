@@ -37,6 +37,7 @@ async function snapshot(db: BookDb, requested: string | undefined) {
   const accountId = selected?.id ?? CASH_ACCOUNT;
   const names = new Map(accounts.map((account) => [account.id, account.name]));
   const nameOf = (id: string) => names.get(id) ?? "Removed account";
+  const cards = new Set(accounts.filter((account) => account.kind === "card").map((account) => account.id));
 
   const [movements, cashSpent, allExpenses, expenses, revenues, borrowed, repaid, received, lent, invested, redeemed] = await Promise.all([
     db.prepare(
@@ -160,7 +161,11 @@ async function snapshot(db: BookDb, requested: string | undefined) {
         on: row.moved_on,
         amountCents: row.amount_cents,
         inflow,
-        title: inflow ? `From ${nameOf(row.from_account)}` : `To ${nameOf(row.to_account)}`,
+        title: cards.has(row.to_account)
+          ? inflow ? `Paid from ${nameOf(row.from_account)}` : `Paid ${nameOf(row.to_account)}`
+          : cards.has(row.from_account)
+            ? inflow ? `Cash advance from ${nameOf(row.from_account)}` : `Cash advance to ${nameOf(row.to_account)}`
+            : inflow ? `From ${nameOf(row.from_account)}` : `To ${nameOf(row.to_account)}`,
         note: row.note,
         locked: Number(row.locked) === 1,
         createdAt: row.created_at,
@@ -205,8 +210,8 @@ async function snapshot(db: BookDb, requested: string | undefined) {
 
 async function readMove(db: BookDb, body: Record<string, unknown>) {
   const legacy = body.kind === "withdraw" ? [MAIN_BANK, CASH_ACCOUNT] : body.kind === "deposit" ? [CASH_ACCOUNT, MAIN_BANK] : [];
-  const fromAccount = await mustAccount(db, body.fromAccount ?? legacy[0], "where the money came from", "");
-  const toAccount = await mustAccount(db, body.toAccount ?? legacy[1], "where the money went", "");
+  const fromAccount = await mustAccount(db, body.fromAccount ?? legacy[0], "where the money came from", "", true);
+  const toAccount = await mustAccount(db, body.toAccount ?? legacy[1], "where the money went", "", true);
   if (fromAccount.id === toAccount.id) throw new InputError("Choose two different accounts.");
   return {
     fromAccount: fromAccount.id,

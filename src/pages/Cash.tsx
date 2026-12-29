@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { accountName, AccountSelect, banksOf, CASH_ACCOUNT, MAIN_BANK, type Account } from "../accounts";
+import { accountName, AccountSelect, banksOf, cardsOf, CASH_ACCOUNT, lastBank, MAIN_BANK, owedOn, type Account } from "../accounts";
+import { CreditCards } from "../components/CreditCards";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { flyBetween } from "../components/ledger/moneyFlight";
@@ -65,6 +66,25 @@ function activityLabel(row: CashActivity): string {
   return "Transfer";
 }
 
+function CardPayHint({ card, onPick }: { card: Account; onPick: (cents: number) => void }) {
+  const owed = owedOn(card);
+  const cycle = card.card?.cycle;
+  const statement = cycle?.statementOn ? cycle.dueCents : 0;
+  if (owed <= 0) return <p className="quiet credit-hint">Nothing is owed on {card.name}.</p>;
+  return (
+    <div className="credit-pay-hint">
+      {statement > 0 && statement !== owed ? (
+        <Button size="small" onClick={() => onPick(statement)}>
+          Statement {money(statement)}
+        </Button>
+      ) : null}
+      <Button size="small" onClick={() => onPick(owed)}>
+        Full balance {money(owed)}
+      </Button>
+    </div>
+  );
+}
+
 export function Cash() {
   const [params, setParams] = useSearchParams();
   const requested = params.get("account") ?? "";
@@ -88,7 +108,12 @@ export function Cash() {
 
   const accounts = data?.accounts ?? [];
   const selected = accounts.find((account) => account.id === data?.account) ?? null;
-  const totalCents = accounts.reduce((sum, account) => sum + account.balanceCents, 0);
+  const held = accounts.filter((account) => account.kind !== "card");
+  const cards = cardsOf(accounts);
+  const totalCents = held.reduce((sum, account) => sum + account.balanceCents, 0);
+  const onCard = selected?.kind === "card";
+  const payingCard = cards.some((card) => card.id === toAccount);
+  const advancing = !payingCard && cards.some((card) => card.id === fromAccount);
   const activity = data?.activity ?? [];
   const detail = activity.find((row) => `${row.kind}-${row.id}` === detailKey) ?? null;
   const detailMove = detail?.kind === "move" ? (data?.entries.find((entry) => entry.id === detail.id) ?? null) : null;
@@ -103,6 +128,20 @@ export function Cash() {
       },
       { replace: true },
     );
+  }
+
+  function payCard(card: Account) {
+    beginMove();
+    setFromAccount(lastBank(accounts));
+    setToAccount(card.id);
+    const due = card.card?.cycle?.statementOn && card.card.cycle.dueCents > 0 ? card.card.cycle.dueCents : owedOn(card);
+    setAmount(due > 0 ? paiseToInput(due) : "");
+  }
+
+  function cashAdvance(card: Account) {
+    beginMove();
+    setFromAccount(card.id);
+    setToAccount(CASH_ACCOUNT);
   }
 
   function beginMove(entry?: Movement) {
@@ -121,7 +160,7 @@ export function Cash() {
   function beginAccounts() {
     setOpeningOn(data?.opening?.openingOn ?? todayISO());
     setDrafts(
-      accounts.map((account) => ({
+      held.map((account) => ({
         key: account.id,
         id: account.id,
         name: account.name,
@@ -223,7 +262,7 @@ export function Cash() {
             <Button onClick={beginAccounts} disabled={!data} aria-label="Accounts and opening balances" title="Accounts and opening balances">
               <Icon name="bank" />
             </Button>
-            <Button tone="primary" className="icon-only-btn" onClick={() => beginMove()} disabled={!data} aria-label="Move money" title="Move money">
+            <Button tone="primary" className="icon-only-btn" onClick={() => (onCard && selected ? payCard(selected) : beginMove())} disabled={!data} aria-label="Move money" title="Move money">
               <Icon name="transfer" />
             </Button>
           </div>
@@ -241,7 +280,7 @@ export function Cash() {
       {data ? (
         <>
           <section className="account-cards" aria-label="Accounts">
-            {accounts.map((account) => (
+            {held.map((account) => (
               <button
                 key={account.id}
                 data-account={account.id}
@@ -261,7 +300,23 @@ export function Cash() {
             Total <b className={totalCents < 0 ? "out" : undefined}>{money(totalCents)}</b>
           </p>
 
-          {!data.opening ? (
+          <CreditCards
+            cards={cards}
+            selectedId={data.account}
+            onSelect={selectAccount}
+            onPay={payCard}
+            onAdvance={cashAdvance}
+            onChanged={async (next) => {
+              if (next && next !== data.account) selectAccount(next);
+              else await reload({ silent: true });
+            }}
+          />
+
+          {onCard && selected ? (
+            <p className="quiet">
+              {selected.name} started with {money(selected.openingCents)} owed.
+            </p>
+          ) : !data.opening ? (
             <p className="quiet">Set opening balances with the bank button above, so these figures start from what you actually hold.</p>
           ) : selected ? (
             <p className="quiet">
@@ -338,12 +393,12 @@ export function Cash() {
         ) : null}
       </BottomSheet>
 
-      <BottomSheet open={sheet === "move"} title={editing ? "Edit transfer" : "Move money"} onClose={() => setSheet(null)}>
+      <BottomSheet open={sheet === "move"} title={editing ? "Edit transfer" : payingCard ? "Pay card" : advancing ? "Cash advance" : "Move money"} onClose={() => setSheet(null)}>
         <form className="stack" onSubmit={(event) => void saveMove(event)}>
           {formError ? <Banner tone="error">{formError}</Banner> : null}
           <div className="move-accounts">
             <Field label="From">
-              <AccountSelect accounts={accounts} value={fromAccount} onChange={setFromAccount} />
+              <AccountSelect withCards accounts={accounts} value={fromAccount} onChange={setFromAccount} />
             </Field>
             <button
               type="button"
@@ -358,12 +413,13 @@ export function Cash() {
               <Icon name="transfer" />
             </button>
             <Field label="To">
-              <AccountSelect accounts={accounts} value={toAccount} onChange={setToAccount} />
+              <AccountSelect withCards accounts={accounts} value={toAccount} onChange={setToAccount} />
             </Field>
           </div>
           <Field label="Amount (₹)">
             <RupeeInput required value={amount} onChange={setAmount} />
           </Field>
+          {payingCard && !editing ? <CardPayHint card={cards.find((card) => card.id === toAccount)!} onPick={(cents) => setAmount(paiseToInput(cents))} /> : null}
           <Field label="Date">
             <IndianDateInput label="Date" required value={movedOn} onChange={setMovedOn} />
           </Field>

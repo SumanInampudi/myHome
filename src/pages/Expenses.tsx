@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type RefObject } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { banksOf, BankChips, CASH_ACCOUNT, isCashMethod, lastBank, rememberBank, type Account, type AccountList } from "../accounts";
+import { banksOf, BankChips, CARD_METHOD, cardsOf, CASH_ACCOUNT, isCashMethod, lastBank, lastCard, rememberBank, rememberCard, type Account, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { paymentIcon } from "../paymentIcon";
@@ -31,10 +31,11 @@ const QUICK_AMOUNTS = ["1000", "2000", "5000", "10000"];
 function paymentShort(name: string): string {
   const key = name.trim().toLowerCase();
   if (key === "bank transfer" || key === "bank") return "Bank";
+  if (key === "credit card") return "Card";
   return name;
 }
 
-type Pocket = { accounts: Account[]; methods: NamedOption[]; bankId: string; previous?: { cents: number; accountId: string } };
+type Pocket = { accounts: Account[]; methods: NamedOption[]; bankId: string; cardId: string; previous?: { cents: number; accountId: string } };
 
 function PocketLine({ pocket, amount, methodId }: { pocket: Pocket; amount: string; methodId: string }) {
   const { accounts, methods, bankId, previous } = pocket;
@@ -49,6 +50,25 @@ function PocketLine({ pocket, amount, methodId }: { pocket: Pocket; amount: stri
     return (
       <p className="site-funds" data-site-funds>
         Cash {money(cashAccount?.balanceCents ?? 0)} · {bankText}
+      </p>
+    );
+  }
+  if (method.id === CARD_METHOD) {
+    const cards = cardsOf(accounts);
+    const card = cards.find((row) => row.id === pocket.cardId) ?? cards[0];
+    if (!card) return null;
+    const before = -card.balanceCents - (previous && previous.accountId === card.id ? previous.cents : 0);
+    const spend = amountToPaise(amount);
+    const after = before + (spend ?? 0);
+    const limit = card.card?.limitCents ?? null;
+    const over = limit != null && after > limit;
+    const owed = after < 0 ? `${money(-after)} credit on ${card.name}` : `${money(after)} owed on ${card.name}`;
+    const text = over
+      ? `${owed}${spend == null ? "" : " after this"} · ${money(after - limit)} over the limit`
+      : `${owed}${spend == null ? "" : " after this"}${limit != null ? ` · ${money(limit - Math.max(after, 0))} available` : ""}`;
+    return (
+      <p className={over ? "site-funds short" : "site-funds"} aria-live="polite" data-site-funds>
+        {text}
       </p>
     );
   }
@@ -186,9 +206,11 @@ function SiteExpenseFields({
   onDetailsOpen,
   pocket,
   onBank,
+  onCard,
 }: {
   pocket?: Pocket;
   onBank?: (id: string) => void;
+  onCard?: (id: string) => void;
   date?: string;
   onDate?: (value: string) => void;
   amount: string;
@@ -284,7 +306,10 @@ function SiteExpenseFields({
             </div>
           </div>
         </div>
-        {pocket && onBank && banksOf(pocket.accounts).length > 1 && paymentMethods.some((method) => method.id === paymentMethodId && !isCashMethod(method.name)) ? (
+        {pocket && onCard && paymentMethodId === CARD_METHOD && cardsOf(pocket.accounts).length > 1 ? (
+          <BankChips banks={cardsOf(pocket.accounts)} value={pocket.cardId} onChange={onCard} label="Which card" />
+        ) : null}
+        {pocket && onBank && paymentMethodId !== CARD_METHOD && banksOf(pocket.accounts).length > 1 && paymentMethods.some((method) => method.id === paymentMethodId && !isCashMethod(method.name)) ? (
           <BankChips banks={banksOf(pocket.accounts)} value={pocket.bankId} onChange={onBank} label="Which bank" />
         ) : null}
         {pocket ? <PocketLine pocket={pocket} amount={amount} methodId={paymentMethodId} /> : null}
@@ -405,6 +430,8 @@ export function Expenses() {
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [bankId, setBankId] = useState("");
   const [sheetBankId, setSheetBankId] = useState("");
+  const [cardId, setCardId] = useState("");
+  const [sheetCardId, setSheetCardId] = useState("");
   const [spentOn, setSpentOn] = useState(todayISO);
   const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -525,6 +552,9 @@ export function Expenses() {
     const banks = banksOf(balances.accounts);
     if (!banks.some((bank) => bank.id === bankId)) setBankId(lastBank(balances.accounts));
     if (!banks.some((bank) => bank.id === sheetBankId)) setSheetBankId(lastBank(balances.accounts));
+    const cards = cardsOf(balances.accounts);
+    if (!cards.some((card) => card.id === cardId)) setCardId(lastCard(balances.accounts));
+    if (!cards.some((card) => card.id === sheetCardId)) setSheetCardId(lastCard(balances.accounts));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the account list changes
   }, [balances]);
 
@@ -678,6 +708,7 @@ export function Expenses() {
     setSheetCategoryId("");
     setSheetPaymentMethodId("");
     setSheetBankId(lastBank(accounts));
+    setSheetCardId(lastCard(accounts));
     setSheetNote("");
     setSheetFiles([]);
     setSheetShowAllTypes(false);
@@ -721,6 +752,7 @@ export function Expenses() {
     setSheetCategoryId(entry.categoryId);
     setSheetPaymentMethodId(entry.paymentMethodId ?? "");
     setSheetBankId(banksOf(accounts).some((bank) => bank.id === entry.accountId) ? entry.accountId : lastBank(accounts));
+    setSheetCardId(cardsOf(accounts).some((card) => card.id === entry.accountId) ? entry.accountId : lastCard(accounts));
     setSheetNote(entry.note);
     setSheetFiles([]);
     setSheetShowAllTypes(false);
@@ -793,6 +825,7 @@ export function Expenses() {
     categoryId: string;
     paymentMethodId: string;
     bankId: string;
+    cardId: string;
     note: string;
     files: File[];
     spentOn: string;
@@ -820,10 +853,11 @@ export function Expenses() {
         note: options.note,
         categoryId: options.categoryId,
         paymentMethodId: options.paymentMethodId,
-        accountId: options.bankId,
+        accountId: options.paymentMethodId === CARD_METHOD ? options.cardId : options.bankId,
       }),
     });
-    if (entry.accountId !== CASH_ACCOUNT) rememberBank(entry.accountId);
+    if (options.paymentMethodId === CARD_METHOD) rememberCard(entry.accountId);
+    else if (entry.accountId !== CASH_ACCOUNT) rememberBank(entry.accountId);
     const uploaded = await uploadReceipts("expenses", entry.id, options.files);
     const receiptNote = uploaded.error ? ` ${uploaded.error}` : "";
     return { entry, receiptNote };
@@ -842,6 +876,7 @@ export function Expenses() {
         categoryId,
         paymentMethodId,
         bankId,
+        cardId,
         note,
         files,
         spentOn,
@@ -879,6 +914,7 @@ export function Expenses() {
         categoryId: sheetCategoryId,
         paymentMethodId: sheetPaymentMethodId,
         bankId: sheetBankId,
+        cardId: sheetCardId,
         note: sheetNote,
         files: sheetFiles,
         spentOn: sheetSpentOn,
@@ -1047,8 +1083,9 @@ export function Expenses() {
             newPayRef={newPayRef}
             detailsOpen={detailsOpen}
             onDetailsOpen={setDetailsOpen}
-            pocket={pocketBase ? { ...pocketBase, bankId } : undefined}
+            pocket={pocketBase ? { ...pocketBase, bankId, cardId } : undefined}
             onBank={setBankId}
+            onCard={setCardId}
           />
           {formError ? <p className="site-alert">{maskAmounts(formError)}</p> : null}
           {saved ? (
@@ -1297,10 +1334,11 @@ export function Expenses() {
               onDetailsOpen={setSheetDetailsOpen}
               pocket={
                 pocketBase
-                  ? { ...pocketBase, bankId: sheetBankId, previous: editingEntry ? { cents: editingEntry.amountCents, accountId: editingEntry.accountId } : undefined }
+                  ? { ...pocketBase, bankId: sheetBankId, cardId: sheetCardId, previous: editingEntry ? { cents: editingEntry.amountCents, accountId: editingEntry.accountId } : undefined }
                   : undefined
               }
               onBank={setSheetBankId}
+              onCard={setSheetCardId}
             />
             {sheetError ? <p className="site-alert">{maskAmounts(sheetError)}</p> : null}
             <SheetActions
@@ -1330,7 +1368,7 @@ export function Expenses() {
             <DetailList
               rows={[
                 { label: "Type", value: <CategoryLabel name={detail.categoryName} /> },
-                { label: "Payment", value: [detail.paymentMethodName || "—", multiBank && detail.accountId !== CASH_ACCOUNT ? detail.accountName : ""].filter(Boolean).join(" · ") },
+                { label: "Payment", value: [detail.paymentMethodName || "—", detail.paymentMethodId === CARD_METHOD || (multiBank && detail.accountId !== CASH_ACCOUNT) ? detail.accountName : ""].filter(Boolean).join(" · ") },
                 { label: "Date", value: formatDateLong(detail.spentOn) },
                 { label: "Note", value: detail.note || "—" },
                 { label: "Entered by", value: detail.enteredByName },

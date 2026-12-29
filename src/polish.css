@@ -785,3 +785,30 @@ html.theme-revealing::view-transition-new(root) { z-index: 1; }
 
   .load-bar::after { width: 100%; }
 }
+
+/* Credit cards */
+.credit-cards { display: grid; gap: 8px; margin: 4px 0 14px; }
+.credit-cards-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.credit-cards-head h2 { margin: 0; font-size: var(--h3); }
+.credit-cards .account-cards, .credit-cards > .quiet { margin: 0; }
+.account-card.credit { border-left-color: var(--out); }
+.account-card.credit.on { border-color: var(--out); }
+.account-card small { color: var(--muted); font-size: 12px; }
+.credit-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+.credit-limit { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+.credit-limit .worth-share-track i.used { background: var(--saffron); }
+.credit-limit .worth-share-track i.over { background: var(--danger); }
+.credit-due { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.credit-due .icon { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.credit-actions, .credit-pay-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.credit-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.credit-hint { margin: 0; font-size: 13px; }
+.doc-reminders.card-reminders { margin: 0 0 14px; }

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { banksOf, type Account } from "../accounts";
+import { banksOf, cardsOf, dueText, owedOn, type Account } from "../accounts";
 import { api } from "../api";
 import { CountMoney } from "../components/CountMoney";
 import { Banner, Boot, Button, Icon, useTitle } from "../components/ui";
@@ -49,15 +49,42 @@ export function Dashboard() {
   const bankHeld = Math.max(bankCents, 0);
   const cashHeld = Math.max(cashCents, 0);
   const cashInHand = bankHeld + cashHeld;
-  const scaleMax = Math.max(cashInHand, oweCents, 1);
+  const cards = cardsOf(data.accounts ?? []);
+  const cardCents = cards.reduce((sum, card) => sum + owedOn(card), 0);
+  const cardsDue = cards
+    .filter((card) => card.card?.cycle && card.card.cycle.dueCents > 0 && card.card.cycle.daysLeft <= 7)
+    .sort((a, b) => a.card!.cycle!.daysLeft - b.card!.cycle!.daysLeft);
+  const scaleMax = Math.max(cashInHand, oweCents + cardCents, 1);
   const netCents = bankCents + cashCents;
-  const afterSettleCents = netCents - oweCents;
+  const afterSettleCents = netCents - oweCents - cardCents;
 
   return (
     <div className="page overview-page">
       <header className="page-head">
         <h1>Overview</h1>
       </header>
+
+      {cardsDue.length > 0 ? (
+        <section className="doc-reminders card-reminders" aria-label="Credit card payments due">
+          <header>
+            <h2>
+              <Icon name="card" /> Card payments
+            </h2>
+          </header>
+          <ul>
+            {cardsDue.map((card) => (
+              <li key={card.id}>
+                <Link to={`/books/cash?account=${encodeURIComponent(card.id)}`}>
+                  <span>
+                    {card.name} · {money(card.card!.cycle!.dueCents)}
+                  </span>
+                  <b className={card.card!.cycle!.daysLeft <= 1 ? "expired" : undefined}>{dueText(card.card!.cycle!.daysLeft)}</b>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className={netCents < 0 ? "worth-card down" : "worth-card"} aria-label="Financial overview">
         <div className="worth-hero">
@@ -115,12 +142,18 @@ export function Dashboard() {
         <div className="worth-block">
           <p className="worth-kicker">What you owe</p>
           <div className="worth-bar owe-track" aria-hidden="true">
-            {oweCents > 0 ? <i className="out" style={{ width: `${share(oweCents, scaleMax)}%` }} /> : null}
+            {oweCents + cardCents > 0 ? <i className="out" style={{ width: `${share(oweCents + cardCents, scaleMax)}%` }} /> : null}
           </div>
           <Link to="/books/payables" className="worth-row">
             <span><i className="fin-dot out" /> I owe</span>
             <strong className="out">{money(oweCents)}</strong>
           </Link>
+          {cards.length > 0 ? (
+            <Link to={`/books/cash?account=${encodeURIComponent(cards[0].id)}`} className="worth-row">
+              <span><i className="fin-dot out" /> Credit cards</span>
+              <strong className="out">{money(cardCents)}</strong>
+            </Link>
+          ) : null}
         </div>
 
         <Link to="/books/expenses" className="worth-row expense-row">

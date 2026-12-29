@@ -1,6 +1,8 @@
 import type { Hono } from "hono";
 import { rupees } from "./activity";
+import { cardCycle, CARD_METHOD, type CardCycle } from "./cardCycle";
 import { InputError } from "./errors";
+import { istToday } from "./reports";
 import type { AppEnv, BookDb } from "./types";
 import { day, jsonObject, labelName, moneyCents } from "./validate";
 
@@ -8,7 +10,7 @@ export const CASH_ACCOUNT = "cash";
 export const MAIN_BANK = "bank";
 const OPENING_ID = "current";
 
-export type AccountKind = "cash" | "bank";
+export type AccountKind = "cash" | "bank" | "card";
 
 type AccountRow = {
   id: string;
@@ -16,6 +18,16 @@ type AccountRow = {
   kind: AccountKind;
   opening_cents: number;
   sort_order: number;
+  limit_cents: number | null;
+  statement_day: number | null;
+  due_day: number | null;
+};
+
+export type CardInfo = {
+  limitCents: number | null;
+  statementDay: number | null;
+  dueDay: number | null;
+  cycle: CardCycle | null;
 };
 
 export type Account = {
@@ -24,6 +36,7 @@ export type Account = {
   kind: AccountKind;
   openingCents: number;
   balanceCents: number;
+  card?: CardInfo;
 };
 
 /** Entries saved before accounts existed have no account_id: a cash payment method meant Cash, anything else the first bank. */
@@ -34,8 +47,11 @@ export function entryAccountSql(row: string, method: string): string {
 export async function listAccountRows(db: BookDb): Promise<AccountRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, name, kind, opening_cents, sort_order FROM accounts
-       ORDER BY CASE kind WHEN 'cash' THEN 0 ELSE 1 END, sort_order, created_at`,
+      `SELECT a.id, a.name, CASE WHEN cc.account_id IS NULL THEN a.kind ELSE 'card' END AS kind,
+              COALESCE(cc.opening_owed_cents, a.opening_cents) AS opening_cents, a.sort_order,
+              cc.limit_cents, cc.statement_day, cc.due_day
+       FROM accounts a LEFT JOIN credit_cards cc ON cc.account_id = a.id
+       ORDER BY CASE WHEN cc.account_id IS NOT NULL THEN 2 WHEN a.kind = 'cash' THEN 0 ELSE 1 END, a.sort_order, a.created_at`,
     )
     .all<AccountRow>();
   return results;
@@ -70,33 +86,87 @@ export async function accountBalances(db: BookDb): Promise<{ openingOn: string |
   for (const group of groups) {
     for (const row of group.results) moved.set(row.account, (moved.get(row.account) ?? 0) + (Number(row.total) || 0));
   }
-  return {
-    openingOn,
-    accounts: rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      kind: row.kind,
-      openingCents: Number(row.opening_cents) || 0,
-      balanceCents: (Number(row.opening_cents) || 0) + (moved.get(row.id) ?? 0),
-    })),
-  };
+  const today = istToday();
+  const accounts = await Promise.all(
+    rows.map(async (row): Promise<Account> => {
+      const opening = Number(row.opening_cents) || 0;
+      const card = row.kind === "card";
+      const account: Account = {
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        openingCents: opening,
+        // A card's balance is negative while money is owed on it.
+        balanceCents: (card ? -opening : opening) + (moved.get(row.id) ?? 0),
+      };
+      if (!card) return account;
+      const statementDay = row.statement_day == null ? null : Number(row.statement_day);
+      const dueDay = row.due_day == null ? null : Number(row.due_day);
+      const owed = Math.max(0, -account.balanceCents);
+      let cycle: CardCycle | null = null;
+      if (dueDay != null) {
+        cycle = cardCycle(today, dueDay, statementDay, owed);
+        if (cycle.statementOn) cycle.dueCents = await statementDue(db, row.id, from, cycle.statementOn, opening, owed);
+      }
+      account.card = { limitCents: row.limit_cents == null ? null : Number(row.limit_cents), statementDay, dueDay, cycle };
+      return account;
+    }),
+  );
+  return { openingOn, accounts };
 }
 
-export async function mustAccount(db: BookDb, raw: unknown, label: string, fallback = MAIN_BANK): Promise<{ id: string; name: string; kind: AccountKind }> {
+/** What is still owed from the statement closed on `statementOn`, after payments and refunds since then. */
+async function statementDue(db: BookDb, id: string, from: string, statementOn: string, opening: number, owed: number): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT
+         COALESCE((SELECT SUM(amount_cents) FROM expenses WHERE account_id = ? AND spent_on >= ? AND spent_on <= ?), 0)
+       + COALESCE((SELECT SUM(amount_cents) FROM cash_movements WHERE from_account = ? AND moved_on >= ? AND moved_on <= ?), 0) AS charged,
+         COALESCE((SELECT SUM(amount_cents) FROM revenues WHERE account_id = ? AND received_on >= ?), 0)
+       + COALESCE((SELECT SUM(amount_cents) FROM cash_movements WHERE to_account = ? AND moved_on >= ?), 0) AS credited`,
+    )
+    .bind(id, from, statementOn, id, from, statementOn, id, from, id, from)
+    .first<{ charged: number; credited: number }>();
+  const left = opening + (Number(row?.charged) || 0) - (Number(row?.credited) || 0);
+  return Math.min(owed, Math.max(0, left));
+}
+
+export async function mustAccount(
+  db: BookDb,
+  raw: unknown,
+  label: string,
+  fallback = MAIN_BANK,
+  allowCard = false,
+): Promise<{ id: string; name: string; kind: AccountKind }> {
   const id = typeof raw === "string" && raw.trim() ? raw.trim() : fallback;
-  const row = await db.prepare("SELECT id, name, kind FROM accounts WHERE id = ?").bind(id).first<{ id: string; name: string; kind: AccountKind }>();
+  const row = await db
+    .prepare(
+      `SELECT a.id, a.name, CASE WHEN cc.account_id IS NULL THEN a.kind ELSE 'card' END AS kind
+       FROM accounts a LEFT JOIN credit_cards cc ON cc.account_id = a.id WHERE a.id = ?`,
+    )
+    .bind(id)
+    .first<{ id: string; name: string; kind: AccountKind }>();
   if (!row) throw new InputError(`Choose ${label}.`);
+  if (row.kind === "card" && !allowCard) throw new InputError(`Choose ${label} from cash or a bank.`);
   return row;
 }
 
 /** A cash payment method always means Cash. Any other method needs a bank, the first bank when none was picked. */
-export async function accountForMethod(db: BookDb, methodName: string, raw: unknown): Promise<string> {
-  if (methodName.toLowerCase().includes("cash")) return CASH_ACCOUNT;
-  const account = await mustAccount(db, raw, "which bank");
+export async function accountForMethod(db: BookDb, method: { id: string; name: string }, raw: unknown): Promise<string> {
+  if (method.id === CARD_METHOD) {
+    const cards = (await listAccountRows(db)).filter((row) => row.kind === "card");
+    if (!cards.length) throw new InputError("Add a credit card on the Cash & bank page first.");
+    const picked = cards.find((card) => card.id === raw);
+    if (picked) return picked.id;
+    if (cards.length === 1) return cards[0].id;
+    throw new InputError("Choose which credit card.");
+  }
+  if (method.name.toLowerCase().includes("cash")) return CASH_ACCOUNT;
+  const account = await mustAccount(db, raw, "which bank", MAIN_BANK, true);
   return account.kind === "bank" ? account.id : MAIN_BANK;
 }
 
-async function entriesIn(db: BookDb, id: string): Promise<number> {
+export async function entriesIn(db: BookDb, id: string): Promise<number> {
   const row = await db
     .prepare(
       `SELECT (SELECT COUNT(*) FROM expenses WHERE account_id = ?)
@@ -113,7 +183,7 @@ async function entriesIn(db: BookDb, id: string): Promise<number> {
   return Number(row?.n ?? 0);
 }
 
-function openingOf(value: unknown): number {
+export function openingOf(value: unknown): number {
   if (value === undefined || value === null) return 0;
   const text = String(value).trim();
   if (!text || /^0+(\.0+)?$/.test(text)) return 0;
@@ -132,12 +202,13 @@ export function registerAccounts(app: Hono<AppEnv>): void {
     const body = await jsonObject(c.req.raw);
     const openingOn = day(body.openingOn, "opening date");
     if (!Array.isArray(body.accounts)) throw new InputError("List the accounts to save.");
-    const existing = await listAccountRows(db);
+    const all = await listAccountRows(db);
+    const existing = all.filter((row) => row.kind !== "card");
     const byId = new Map(existing.map((row) => [row.id, row]));
     const seen = new Set<string>();
-    const names = new Set<string>();
+    const names = new Set<string>(all.filter((row) => row.kind === "card").map((row) => row.name.toLowerCase()));
     const now = new Date().toISOString();
-    let nextSort = existing.reduce((max, row) => Math.max(max, Number(row.sort_order) || 0), 0) + 1;
+    let nextSort = all.reduce((max, row) => Math.max(max, Number(row.sort_order) || 0), 0) + 1;
     const statements: D1PreparedStatement[] = [];
     const openings = new Map<string, number>();
 

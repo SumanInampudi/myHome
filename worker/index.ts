@@ -31,6 +31,9 @@ import lentFromSql from "../migrations/0029_lent_from.sql?raw";
 import fundsSql from "../migrations/0030_mutual_funds.sql?raw";
 import fundLinesSql from "../migrations/0031_fund_lines.sql?raw";
 import receiptsAttemptsSql from "../migrations/0032_receipts_attempts.sql?raw";
+import creditCardsSql from "../migrations/0033_credit_cards.sql?raw";
+import { CARD_METHOD } from "./cardCycle";
+import { registerCards } from "./cards";
 import { LOGIN_LIMIT, NETWORK_LIMIT, clearAttempts, networkOf, noteFailure, refuseIfLocked } from "./attempts";
 import { MAX_RECEIPTS, extraReceiptsOf, receiptColumnsSql, receiptIdOf, receiptsOf, type ReceiptColumns } from "./receipts";
 import { registerUndo } from "./undo";
@@ -139,6 +142,7 @@ function ensureDb(db: BookDb): Promise<void> {
       .then(() => applyScript(db, fundsSql))
       .then(() => applyScript(db, fundLinesSql))
       .then(() => applyScript(db, receiptsAttemptsSql))
+      .then(() => applyScript(db, creditCardsSql))
       .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
@@ -563,6 +567,9 @@ app.patch("/api/payment-methods/:id", async (c) => {
 
 app.delete("/api/payment-methods/:id", async (c) => {
   const id = c.req.param("id");
+  if (id === CARD_METHOD && (await c.get("db").prepare("SELECT 1 FROM credit_cards LIMIT 1").first())) {
+    throw new InputError("Your credit cards use this payment method.");
+  }
   const used = await c.get("db").prepare("SELECT COUNT(*) AS n FROM expenses WHERE payment_method_id = ?").bind(id).first<{ n: number }>();
   if (Number(used?.n ?? 0) > 0) throw new InputError("That method is used on an expense.");
   const count = await c.get("db").prepare("SELECT COUNT(*) AS n FROM payment_methods").first<{ n: number }>();
@@ -959,6 +966,7 @@ registerMoney(app);
 registerStation(app);
 registerReceivables(app);
 registerAccounts(app);
+registerCards(app);
 registerCash(app);
 registerFunds(app);
 registerPocket(app);
@@ -1377,6 +1385,7 @@ async function listPaymentMethods(db: BookDb): Promise<{ id: string; name: strin
       `SELECT p.id, p.name, COUNT(e.id) AS entry_count
        FROM payment_methods p
        LEFT JOIN expenses e ON e.payment_method_id = p.id
+       WHERE p.id <> '${CARD_METHOD}' OR EXISTS (SELECT 1 FROM credit_cards)
        GROUP BY p.id
        ORDER BY p.sort_order, p.name`,
     )
@@ -1435,7 +1444,7 @@ async function readExpense(db: BookDb, input: Record<string, unknown>) {
     spentOn: day(input.spentOn, "date"),
     note: noteOf(input.note),
     paymentMethodId,
-    accountId: await accountForMethod(db, method.name, input.accountId),
+    accountId: await accountForMethod(db, method, input.accountId),
   };
 }
 
@@ -1491,7 +1500,7 @@ async function readRevenue(db: BookDb, input: Record<string, unknown>) {
   return {
     componentId,
     paymentMethodId,
-    accountId: await accountForMethod(db, method.name, input.accountId),
+    accountId: await accountForMethod(db, method, input.accountId),
     amountCents: moneyCents(input.amount),
     receivedOn: day(input.receivedOn, "date"),
     note: noteOf(input.note),

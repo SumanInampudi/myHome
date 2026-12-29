@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { banksOf, CASH_ACCOUNT, isCashMethod, lastBank, rememberBank, type AccountList } from "../accounts";
+import { banksOf, CARD_METHOD, cardsOf, CASH_ACCOUNT, isCashMethod, lastBank, lastCard, rememberBank, rememberCard, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
@@ -28,6 +28,8 @@ export function Revenue() {
   const { data: accountList } = useLoad(() => api<AccountList>("/api/accounts"));
   const banks = banksOf(accountList?.accounts ?? []);
   const [bankId, setBankId] = useState("");
+  const cards = cardsOf(accountList?.accounts ?? []);
+  const [cardId, setCardId] = useState("");
   const [amount, setAmount] = useState("");
   const [receivedOn, setReceivedOn] = useState(todayISO);
   const [note, setNote] = useState("");
@@ -63,11 +65,13 @@ export function Revenue() {
 
   useEffect(() => {
     if (accountList && !banksOf(accountList.accounts).some((bank) => bank.id === bankId)) setBankId(lastBank(accountList.accounts));
+    if (accountList && !cardsOf(accountList.accounts).some((card) => card.id === cardId)) setCardId(lastCard(accountList.accounts));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the account list changes
   }, [accountList]);
 
   const pickedMethod = data?.paymentMethods.find((method) => method.id === paymentMethodId);
-  const askBank = banks.length > 1 && Boolean(pickedMethod) && !isCashMethod(pickedMethod?.name ?? "");
+  const onCard = paymentMethodId === CARD_METHOD;
+  const askBank = !onCard && banks.length > 1 && Boolean(pickedMethod) && !isCashMethod(pickedMethod?.name ?? "");
 
   const entries = data?.entries ?? [];
   const reviewCount = entries.filter((entry) => entry.needsReview).length;
@@ -193,6 +197,7 @@ export function Revenue() {
     setComponentId(entry.componentId);
     setPaymentMethodId(entry.paymentMethodId ?? "");
     setBankId(banks.some((bank) => bank.id === entry.accountId) ? entry.accountId : lastBank(accountList?.accounts ?? []));
+    setCardId(cards.some((card) => card.id === entry.accountId) ? entry.accountId : lastCard(accountList?.accounts ?? []));
     setFormError("");
   }
 
@@ -223,9 +228,10 @@ export function Revenue() {
     try {
       const saved = await api<RevenueEntry>(editingId ? `/api/revenues/${editingId}` : "/api/revenues", {
         method: editingId ? "PATCH" : "POST",
-        body: JSON.stringify({ amount, receivedOn, note, componentId, paymentMethodId, accountId: bankId }),
+        body: JSON.stringify({ amount, receivedOn, note, componentId, paymentMethodId, accountId: onCard ? cardId : bankId }),
       });
-      if (saved.accountId !== CASH_ACCOUNT) rememberBank(saved.accountId);
+      if (onCard) rememberCard(saved.accountId);
+      else if (saved.accountId !== CASH_ACCOUNT) rememberBank(saved.accountId);
       const launch = editingId ? null : amountRef.current?.getBoundingClientRect() ?? null;
       if (editingId) {
         resetForm();
@@ -354,6 +360,18 @@ export function Revenue() {
             ))}
           </select>
         </label>
+        {onCard && cards.length > 1 ? (
+          <label className="exp-field exp-category">
+            <span>Onto card</span>
+            <select required aria-label="Onto card" value={cardId} onChange={(event) => setCardId(event.target.value)}>
+              {cards.map((card) => (
+                <option key={card.id} value={card.id}>
+                  {card.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         {askBank ? (
           <label className="exp-field exp-category">
             <span>Into bank</span>
@@ -458,7 +476,7 @@ export function Revenue() {
                   <div className="day-item">
                     <NoteName
                       name={entry.componentName}
-                      note={[[entry.paymentMethodName, banks.length > 1 && entry.accountId !== CASH_ACCOUNT ? entry.accountName : ""].filter(Boolean).join(" · "), entry.note].filter(Boolean).join("\n")}
+                      note={[[entry.paymentMethodName, entry.paymentMethodId === CARD_METHOD || (banks.length > 1 && entry.accountId !== CASH_ACCOUNT) ? entry.accountName : ""].filter(Boolean).join(" · "), entry.note].filter(Boolean).join("\n")}
                     />
                     <strong className="amount-in">{money(entry.amountCents)}</strong>
                     <span className="day-tools">

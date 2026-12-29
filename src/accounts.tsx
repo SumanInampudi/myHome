@@ -1,11 +1,52 @@
 import { Icon } from "./components/ui";
 
-export type Account = { id: string; name: string; kind: "cash" | "bank"; openingCents: number; balanceCents: number };
+export type CardInfo = {
+  limitCents: number | null;
+  statementDay: number | null;
+  dueDay: number | null;
+  cycle: { dueOn: string; daysLeft: number; statementOn: string | null; dueCents: number } | null;
+};
+export type Account = { id: string; name: string; kind: "cash" | "bank" | "card"; openingCents: number; balanceCents: number; card?: CardInfo };
 export type AccountList = { openingOn: string | null; accounts: Account[] };
 
 export const CASH_ACCOUNT = "cash";
 export const MAIN_BANK = "bank";
 const LAST_BANK_KEY = "mypocket-last-bank";
+const LAST_CARD_KEY = "mypocket-last-card";
+export const CARD_METHOD = "pm-card";
+
+export function cardsOf(accounts: Account[]): Account[] {
+  return accounts.filter((account) => account.kind === "card");
+}
+
+export function owedOn(card: Account): number {
+  return Math.max(0, -card.balanceCents);
+}
+
+export function lastCard(accounts: Account[]): string {
+  const cards = cardsOf(accounts);
+  let saved = "";
+  try {
+    saved = localStorage.getItem(LAST_CARD_KEY) ?? "";
+  } catch {
+    saved = "";
+  }
+  return cards.some((card) => card.id === saved) ? saved : (cards[0]?.id ?? "");
+}
+
+export function rememberCard(id: string): void {
+  try {
+    localStorage.setItem(LAST_CARD_KEY, id);
+  } catch {
+    // Private mode: the next entry just starts on the first card.
+  }
+}
+
+export function dueText(daysLeft: number): string {
+  if (daysLeft <= 0) return "due today";
+  if (daysLeft === 1) return "due tomorrow";
+  return `due in ${daysLeft} days`;
+}
 
 export function banksOf(accounts: Account[]): Account[] {
   return accounts.filter((account) => account.kind === "bank");
@@ -53,7 +94,7 @@ export function BankChips({ banks, value, onChange, label }: { banks: Account[];
             title={bank.name}
             onClick={() => onChange(bank.id)}
           >
-            <Icon name="bank" />
+            <Icon name={bank.kind === "card" ? "card" : "bank"} />
             <small>{bank.name}</small>
           </button>
         ))}
@@ -67,13 +108,16 @@ export function AccountSelect({
   value,
   onChange,
   noneLabel,
+  withCards = false,
 }: {
   accounts: Account[];
   value: string;
   onChange: (id: string) => void;
   noneLabel?: string;
+  withCards?: boolean;
 }) {
-  const options = accounts.length > 0 ? accounts : [{ id: MAIN_BANK, name: "Bank" }, { id: CASH_ACCOUNT, name: "Cash" }];
+  const usable = withCards ? accounts : accounts.filter((account) => account.kind !== "card");
+  const options = usable.length > 0 ? usable : [{ id: MAIN_BANK, name: "Bank" }, { id: CASH_ACCOUNT, name: "Cash" }];
   return (
     <select value={value} onChange={(event) => onChange(event.target.value)}>
       {noneLabel ? <option value="">{noneLabel}</option> : null}
