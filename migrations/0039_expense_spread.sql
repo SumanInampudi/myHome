@@ -1,0 +1,2 @@
+ALTER TABLE expenses ADD COLUMN spread_months INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE expenses ADD COLUMN spread_from TEXT;

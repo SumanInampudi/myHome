@@ -1,9 +1,14 @@
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import type { AppEnv, SessionUser } from "./types";
+import type { AppEnv, BookDb, SessionUser } from "./types";
+
+type Device = { device: string; browser: string; kind: string; place: string };
 
 const COOKIE = "evleaf_session";
 const DAYS = 30;
+/** Ten idle minutes, plus a minute because the app reports activity at most once a minute. */
+const IDLE_MS = 11 * 60 * 1000;
+const idleEnd = (now = Date.now()) => new Date(now + IDLE_MS).toISOString();
 // Workers reject PBKDF2 iteration counts above 100,000.
 const ITERATIONS = 100_000;
 
@@ -88,15 +93,20 @@ function cookieOptions(url: string) {
   };
 }
 
-export async function startSession(c: Context<AppEnv>, userId: string): Promise<void> {
+export async function startSession(c: Context<AppEnv>, userId: string, device?: Device): Promise<void> {
   const token = newToken();
   const now = new Date();
-  const expires = new Date(now.getTime() + DAYS * 24 * 60 * 60 * 1000);
-  await c.get("db").prepare(
-    "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
-  )
-    .bind(crypto.randomUUID(), userId, await sha256(token), expires.toISOString(), now.toISOString())
-    .run();
+  const id = crypto.randomUUID();
+  const db = c.get("db");
+  const statements = [
+    db.prepare("DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?").bind(userId, now.toISOString()),
+    db.prepare(
+      "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).bind(id, userId, await sha256(token), idleEnd(now.getTime()), now.toISOString()),
+    db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").bind(now.toISOString(), userId),
+  ];
+  if (device) statements.push(...recordSignIn(db, id, userId, device, now.toISOString()));
+  await db.batch(statements);
   setCookie(c, COOKIE, token, cookieOptions(c.req.url));
 }
 
@@ -114,6 +124,25 @@ export async function readSession(c: Context<AppEnv>): Promise<SessionUser | nul
   return row ?? null;
 }
 
+/** Whether this browser held a session that has since run out. */
+export function hadSession(c: Context<AppEnv>): boolean {
+  return Boolean(getCookie(c, COOKIE));
+}
+
+export async function extendSession(c: Context<AppEnv>): Promise<void> {
+  const db = c.get("db");
+  const hash = await sessionHash(c);
+  const now = new Date().toISOString();
+  await db.batch([
+    db.prepare("UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND expires_at > ?").bind(idleEnd(), hash, now),
+    db.prepare("UPDATE sign_ins SET last_active_at = ? WHERE session_id IN (SELECT id FROM sessions WHERE token_hash = ?)").bind(now, hash),
+  ]);
+}
+
+export async function sessionHash(c: Context<AppEnv>): Promise<string> {
+  return sha256(getCookie(c, COOKIE) ?? "");
+}
+
 /** Ends every session of this person except the one making the request. */
 export async function endOtherSessions(c: Context<AppEnv>, userId: string): Promise<number> {
   const token = getCookie(c, COOKIE) ?? "";
@@ -124,14 +153,42 @@ export async function endOtherSessions(c: Context<AppEnv>, userId: string): Prom
     .prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND token_hash != ? AND expires_at > ?")
     .bind(userId, hash, now)
     .first<{ n: number }>();
-  await db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(userId, hash).run();
+  await db.batch([
+    markEnded(db, "user_id = ? AND token_hash != ?", [userId, hash], "forced", c.get("user").name),
+    db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(userId, hash),
+    db.prepare("DELETE FROM push_subscriptions WHERE user_id = ? AND session_hash != ?").bind(userId, hash),
+  ]);
   return Number(count?.n ?? 0);
 }
 
-export async function endSession(c: Context<AppEnv>): Promise<void> {
+/** Signing out stops this device's notifications; an idle timeout keeps them. */
+export async function endSession(c: Context<AppEnv>, idle = false): Promise<void> {
   const token = getCookie(c, COOKIE);
   if (token) {
-    await c.get("db").prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+    const hash = await sha256(token);
+    const db = c.get("db");
+    await db.batch([
+      markEnded(db, "token_hash = ?", [hash], idle ? "idle" : "signed_out"),
+      db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash),
+    ]);
+    if (!idle) await db.prepare("DELETE FROM push_subscriptions WHERE session_hash = ?").bind(hash).run();
   }
   deleteCookie(c, COOKIE, { path: "/" });
+}
+
+const KEEP_DAYS = 90;
+
+function recordSignIn(db: BookDb, sessionId: string, userId: string, device: Device, at: string): D1PreparedStatement[] {
+  const cutoff = new Date(Date.parse(at) - KEEP_DAYS * 86_400_000).toISOString();
+  return [
+    db.prepare("DELETE FROM sign_ins WHERE user_id = ? AND signed_in_at < ?").bind(userId, cutoff),
+    db.prepare("INSERT INTO sign_ins (session_id, user_id, device, browser, kind, place, signed_in_at, last_active_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(sessionId, userId, device.device, device.browser, device.kind, device.place, at, at),
+  ];
+}
+
+/** Marks the sign-ins behind these sessions as ended. Run before deleting the sessions. */
+export function markEnded(db: BookDb, where: string, binds: unknown[], how: "signed_out" | "idle" | "forced", by: string | null = null): D1PreparedStatement {
+  return db.prepare(`UPDATE sign_ins SET ended_at = ?, ended_how = ?, ended_by_name = ? WHERE ended_at IS NULL AND session_id IN (SELECT id FROM sessions WHERE ${where})`)
+    .bind(new Date().toISOString(), how, by, ...binds);
 }

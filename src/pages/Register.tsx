@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { errorMessage } from "../api";
 import { useAuth } from "../auth";
+import { PasswordInput } from "../components/PasswordInput";
 import { AuthFrame, Banner, Field, useTitle } from "../components/ui";
 
 export function Register() {
@@ -56,24 +57,10 @@ export function Register() {
           <input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
         </Field>
         <Field label="Password">
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          <PasswordInput autoComplete="new-password" required minLength={8} value={password} onChange={setPassword} />
         </Field>
         <Field label="Repeat password">
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            value={confirm}
-            onChange={(event) => setConfirm(event.target.value)}
-          />
+          <PasswordInput autoComplete="new-password" required minLength={8} value={confirm} onChange={setConfirm} />
         </Field>
         <Field label="Access code">
           <input autoComplete="off" required value={signupCode} onChange={(event) => setSignupCode(event.target.value)} />

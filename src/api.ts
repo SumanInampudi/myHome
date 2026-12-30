@@ -69,6 +69,8 @@ async function readPayload(response: Response): Promise<unknown> {
   }
 }
 
+export const DATA_CHANGED = "mypocket:data-changed";
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("X-EvLeaf", "1");
@@ -85,6 +87,10 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("/api/auth/login")) onUnauthorized?.();
     throw new ApiError(response.status, readErrorBody(payload, response.status, response.statusText));
+  }
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (method !== "GET" && !path.startsWith("/api/profile") && !path.startsWith("/api/auth") && !path.startsWith("/api/push") && !path.startsWith("/api/passkeys") && path !== "/api/reminders/seen") {
+    window.dispatchEvent(new Event(DATA_CHANGED));
   }
   return payload as T;
 }

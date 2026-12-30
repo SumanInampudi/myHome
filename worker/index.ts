@@ -33,15 +33,26 @@ import fundLinesSql from "../migrations/0031_fund_lines.sql?raw";
 import receiptsAttemptsSql from "../migrations/0032_receipts_attempts.sql?raw";
 import creditCardsSql from "../migrations/0033_credit_cards.sql?raw";
 import profileSettingsSql from "../migrations/0034_profile_settings.sql?raw";
+import passkeysSql from "../migrations/0035_passkeys.sql?raw";
+import signInsSql from "../migrations/0036_sign_ins.sql?raw";
+import notificationsSql from "../migrations/0037_notifications.sql?raw";
+import remindersSql from "../migrations/0038_reminders.sql?raw";
+import expenseSpreadSql from "../migrations/0039_expense_spread.sql?raw";
 import { avatarOf, registerProfile } from "./profile";
 import { parseSettings } from "./settingsSchema";
+import { deviceOf, devicesFor, registerDevices } from "./devices";
+import { registerPasskeys } from "./passkeys";
+import { notifyReview, notifySharedReminder, notifySignIn, notifyTransaction, registerPush, sendDailyReminders } from "./push";
+import { registerReminders } from "./reminders";
+import { readSpread, spreadOf, spreadText } from "./spread";
+import type { Env } from "./types";
 import { CARD_METHOD } from "./cardCycle";
 import { registerCards } from "./cards";
 import { LOGIN_LIMIT, NETWORK_LIMIT, clearAttempts, networkOf, noteFailure, refuseIfLocked } from "./attempts";
 import { MAX_RECEIPTS, extraReceiptsOf, receiptColumnsSql, receiptIdOf, receiptsOf, type ReceiptColumns } from "./receipts";
 import { registerUndo } from "./undo";
 import { calendarDay, changeDetail, clip, createdDetail, logsByEntity, logsFor, recordActivity, rupees, type ActivityEntry } from "./activity";
-import { endSession, hashPassword, readSession, safeEqual, startSession, verifyPassword } from "./auth";
+import { endSession, extendSession, hadSession, hashPassword, readSession, safeEqual, sessionHash, startSession, verifyPassword } from "./auth";
 import { buildDigest, registerBooks } from "./books";
 import { InputError } from "./errors";
 import { assetTotals, capitalOwed, registerMoney, settleSnapshot } from "./money";
@@ -84,7 +95,7 @@ import {
 } from "./validate";
 
 const MAX_PARTNERS = 5;
-const PUBLIC_PATHS = new Set(["/api/health", "/api/me", "/api/auth/login", "/api/auth/logout", "/api/auth/register"]);
+const PUBLIC_PATHS = new Set(["/api/health", "/api/me", "/api/auth/login", "/api/auth/logout", "/api/auth/register", "/api/auth/login/passkey/options", "/api/auth/login/passkey"]);
 
 const app = new Hono<AppEnv>();
 
@@ -147,6 +158,11 @@ function ensureDb(db: BookDb): Promise<void> {
       .then(() => applyScript(db, receiptsAttemptsSql))
       .then(() => applyScript(db, creditCardsSql))
       .then(() => applyScript(db, profileSettingsSql))
+      .then(() => applyScript(db, passkeysSql))
+      .then(() => applyScript(db, signInsSql))
+      .then(() => applyScript(db, notificationsSql))
+      .then(() => applyScript(db, remindersSql))
+      .then(() => applyScript(db, expenseSpreadSql))
       .then(() => relaxPayablePaymentsOnce(db))
       .then(() => lockAllExpensesOnce(db))
       .catch((error: unknown) => {
@@ -240,12 +256,13 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 
 app.get("/api/me", async (c) => {
   const user = await readSession(c);
-  if (!user) return c.json({ user });
+  if (!user) return c.json({ user, expired: hadSession(c) });
   const row = await c.get("db").prepare("SELECT avatar_key, settings FROM users WHERE id = ?").bind(user.id).first<{ avatar_key: string | null; settings: string | null }>();
   return c.json({ user: { ...user, avatar: avatarOf(row?.avatar_key), settings: parseSettings(row?.settings) } });
 });
 
 registerProfile(app);
+registerPasskeys(app);
 
 app.post("/api/auth/register", async (c) => {
   const input = await jsonObject(c.req.raw);
@@ -275,7 +292,7 @@ app.post("/api/auth/register", async (c) => {
     throw error;
   }
 
-  await startSession(c, id);
+  await startSession(c, id, deviceOf(c, input.app === true));
   return c.json({ user: { id, name, email } });
 });
 
@@ -296,12 +313,28 @@ app.post("/api/auth/login", async (c) => {
     throw new InputError("That email and password do not match.", 401);
   }
   await clearAttempts(c.get("db"), loginKey);
-  await startSession(c, row.id);
+  const device = deviceOf(c, input.app === true);
+  await startSession(c, row.id, device);
+  notifySignIn(c, row.id, "in", `${device.device} · ${device.browser}`);
   return c.json({ user: { id: row.id, name: row.name, email: row.email, avatar: avatarOf(row.avatar_key), settings: parseSettings(row.settings) } });
 });
 
 app.post("/api/auth/logout", async (c) => {
-  await endSession(c);
+  const input = await c.req.json<{ idle?: unknown }>().catch(() => ({ idle: false }));
+  const idle = input?.idle === true;
+  const leaving = idle || !hadSession(c) ? null : await c.get("db")
+    .prepare("SELECT s.user_id, d.device, d.browser FROM sessions s LEFT JOIN sign_ins d ON d.session_id = s.id WHERE s.token_hash = ? AND s.expires_at > ?")
+    .bind(await sessionHash(c), new Date().toISOString())
+    .first<{ user_id: string; device: string | null; browser: string | null }>();
+  await endSession(c, idle);
+  if (leaving) notifySignIn(c, leaving.user_id, "out", leaving.device ? `${leaving.device} · ${leaving.browser}` : "");
+  return c.json({ ok: true });
+});
+
+app.get("/api/auth/check", (c) => c.json({ ok: true }));
+
+app.post("/api/auth/active", async (c) => {
+  await extendSession(c);
   return c.json({ ok: true });
 });
 
@@ -448,6 +481,67 @@ app.put("/api/month-closes/:month", async (c) => {
   if (typeof input.isClosed !== "boolean") throw new InputError("Choose whether the month is closed.");
   await setMonthClosed(c.get("db"), month, input.isClosed, c.get("user").name);
   return c.json({ month, isClosed: input.isClosed });
+});
+
+app.get("/api/logins", async (c) => {
+  const me = c.get("user");
+  const now = new Date().toISOString();
+  const { results } = await c.get("db").prepare(
+    `SELECT u.id, u.name,
+            COALESCE(u.last_login_at, (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id)) AS last_login_at,
+            (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS signed_in_at
+     FROM users u
+     ORDER BY u.name COLLATE NOCASE`,
+  )
+    .bind(now)
+    .all<{ id: string; name: string; last_login_at: string | null; signed_in_at: string | null }>();
+  const devices = await devicesFor(c, [me.id]);
+  return c.json({
+    people: results.map((row) => ({
+      id: row.id,
+      name: row.name,
+      lastLoginAt: row.last_login_at,
+      signedIn: Boolean(row.signed_in_at),
+      devices: row.id === me.id ? devices.get(row.id) ?? [] : null,
+    })),
+  });
+});
+
+app.get("/api/activity", async (c) => {
+  const from = optionalDay(c.req.query("from"));
+  const to = optionalDay(c.req.query("to"));
+  if (from && to && from > to) throw new InputError("The start date is after the end date.");
+  const where: string[] = [];
+  const binds: string[] = [];
+  if (from) {
+    where.push("created_at >= ?");
+    binds.push(`${from}T00:00:00.000Z`);
+  }
+  if (to) {
+    where.push("created_at <= ?");
+    binds.push(`${to}T23:59:59.999Z`);
+  }
+  const sql = `SELECT id, entity_kind, entity_id, actor_name, action, detail, created_at FROM activity${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC LIMIT 40`;
+  const statement = c.get("db").prepare(sql);
+  const { results } = await (binds.length ? statement.bind(...binds) : statement).all<{
+    id: string;
+    entity_kind: "expense" | "investment" | "revenue";
+    entity_id: string;
+    actor_name: string;
+    action: string;
+    detail: string;
+    created_at: string;
+  }>();
+  const page = { expense: "/books/expenses", investment: "/books/investments", revenue: "/books/revenue" } as const;
+  return c.json({
+    items: results.map((row) => ({
+      id: row.id,
+      actorName: row.actor_name,
+      title: row.detail.split("\n")[0] || (row.action === "created" ? "Added an entry" : "Changed an entry"),
+      link: `${page[row.entity_kind] ?? "/books/search"}?focus=${encodeURIComponent(row.entity_id)}`,
+      at: row.created_at,
+    })),
+  });
 });
 
 app.get("/api/partners", async (c) => {
@@ -600,9 +694,9 @@ app.post("/api/expenses", async (c) => {
   const input = await readExpense(c.get("db"), await jsonObject(c.req.raw));
   const id = crypto.randomUUID();
   await c.get("db").prepare(
-    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id, account_id, spread_months, spread_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString(), input.paymentMethodId, input.accountId)
+    .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString(), input.paymentMethodId, input.accountId, input.spread.months, input.spread.from)
     .run();
   const saved = await mustExpense(c.get("db"), id);
   await recordActivity(c.get("db"), {
@@ -616,19 +710,62 @@ app.post("/api/expenses", async (c) => {
       { label: "Type", value: saved.category_name },
       { label: "Payment", value: saved.payment_method_name || "—" },
       { label: "Account", value: saved.account_name || "—" },
+      { label: "Spread", value: spreadText(spreadOf(saved)) },
       { label: "Note", value: clip(saved.note) },
     ]),
   });
+  notifyTransaction(c, "Expense added", `${user.name} added ${saved.category_name}`, `/books/expenses?focus=${id}`);
   return c.json(expenseJson(saved, await logsFor(c.get("db"), "expense", id)));
+});
+
+const QUICK_ADD_MAX = 50;
+
+app.post("/api/expenses/bulk", async (c) => {
+  const user = c.get("user");
+  const body = await jsonObject(c.req.raw);
+  const spentOn = day(body.spentOn, "date");
+  const lines = Array.isArray(body.lines) ? body.lines : [];
+  if (lines.length === 0) throw new InputError("Add at least one expense.");
+  if (lines.length > QUICK_ADD_MAX) throw new InputError(`Add up to ${QUICK_ADD_MAX} expenses at a time.`);
+  const ids: string[] = [];
+  let totalCents = 0;
+  for (const [index, raw] of lines.entries()) {
+    try {
+      const input = await readExpense(c.get("db"), { ...(raw as Record<string, unknown>), spentOn });
+      const id = crypto.randomUUID();
+      await c.get("db").prepare(
+        "INSERT INTO expenses (id, category_id, amount_cents, spent_on, note, entered_by, created_at, payment_method_id, account_id, spread_months, spread_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)",
+      )
+        .bind(id, input.categoryId, input.amountCents, input.spentOn, input.note, user.id, new Date().toISOString(), input.paymentMethodId, input.accountId)
+        .run();
+      ids.push(id);
+      totalCents += input.amountCents;
+      await recordActivity(c.get("db"), {
+        kind: "expense",
+        entityId: id,
+        actorName: user.name,
+        action: "created",
+        detail: createdDetail([
+          { label: "Amount", value: rupees(input.amountCents) },
+          { label: "Date", value: calendarDay(spentOn) },
+        ]),
+      });
+    } catch (error) {
+      if (error instanceof InputError) throw new InputError(`Line ${index + 1}: ${error.message}`);
+      throw error;
+    }
+  }
+  notifyTransaction(c, "Expenses added", `${user.name} added ${ids.length} ${ids.length === 1 ? "expense" : "expenses"}`, `/books/expenses`);
+  return c.json({ ids, totalCents });
 });
 
 app.patch("/api/expenses/:id", async (c) => {
   const id = c.req.param("id");
   const before = await mustExpense(c.get("db"), id);
   assertExpenseUnlocked(before);
-  const input = await readExpense(c.get("db"), await jsonObject(c.req.raw));
-  await c.get("db").prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ?, vendor = NULL, payment_method_id = ?, account_id = ? WHERE id = ?")
-    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, input.paymentMethodId, input.accountId, id)
+  const input = await readExpense(c.get("db"), await jsonObject(c.req.raw), before);
+  await c.get("db").prepare("UPDATE expenses SET category_id = ?, amount_cents = ?, spent_on = ?, note = ?, vendor = NULL, payment_method_id = ?, account_id = ?, spread_months = ?, spread_from = ? WHERE id = ?")
+    .bind(input.categoryId, input.amountCents, input.spentOn, input.note, input.paymentMethodId, input.accountId, input.spread.months, input.spread.from, id)
     .run();
   const saved = await mustExpense(c.get("db"), id);
   const detail = await withClosedMonth(
@@ -639,12 +776,14 @@ app.patch("/api/expenses/:id", async (c) => {
       { label: "Type", before: before.category_name, after: saved.category_name },
       { label: "Payment", before: before.payment_method_name || "—", after: saved.payment_method_name || "—" },
       { label: "Account", before: before.account_name || "—", after: saved.account_name || "—" },
+      { label: "Spread", before: spreadText(spreadOf(before)), after: spreadText(spreadOf(saved)) },
       { label: "Note", before: clip(before.note), after: clip(saved.note) },
     ]),
     [before.spent_on, saved.spent_on],
   );
   if (detail) {
     await recordActivity(c.get("db"), { kind: "expense", entityId: id, actorName: c.get("user").name, action: "updated", detail });
+    notifyTransaction(c, "Expense changed", `${c.get("user").name} changed ${saved.category_name}`, `/books/expenses?focus=${id}`, true);
   }
   return c.json(expenseJson(saved, await logsFor(c.get("db"), "expense", id)));
 });
@@ -671,6 +810,7 @@ app.post("/api/expenses/:id/review-notes", async (c) => {
   const id = c.req.param("id");
   const input = await jsonObject(c.req.raw);
   await addReviewNote(c.get("db"), c.get("user").name, "expense", "expenses", id, reviewNote(input.note), "That expense is no longer here.");
+  notifyReview(c, "Review note", `${c.get("user").name} left a review note on an expense`, `/books/expenses?focus=${id}`);
   return c.json(expenseJson(await mustExpense(c.get("db"), id), await logsFor(c.get("db"), "expense", id)));
 });
 
@@ -680,6 +820,7 @@ app.patch("/api/expenses/:id/review", async (c) => {
   const note = optionalReviewNote(input.note);
   if (note) await addReviewNote(c.get("db"), c.get("user").name, "expense", "expenses", id, note, "That expense is no longer here.");
   await setReviewFlag(c.get("db"), c.get("user").name, "expense", "expenses", id, reviewChoice(input.needsReview), "That expense is no longer here.");
+  if (note || reviewChoice(input.needsReview)) notifyReview(c, "Review updated", `${c.get("user").name} asked for a look at an expense`, `/books/expenses?focus=${id}`);
   return c.json(expenseJson(await mustExpense(c.get("db"), id), await logsFor(c.get("db"), "expense", id)));
 });
 
@@ -906,6 +1047,7 @@ app.post("/api/revenues", async (c) => {
       { label: "Note", value: clip(saved.note) },
     ]),
   });
+  notifyTransaction(c, "Income added", `${user.name} added ${saved.component_name}`, `/books/revenue?focus=${id}`);
   return c.json(revenueJson(saved, await logsFor(c.get("db"), "revenue", id)));
 });
 
@@ -932,6 +1074,7 @@ app.patch("/api/revenues/:id", async (c) => {
   );
   if (detail) {
     await recordActivity(c.get("db"), { kind: "revenue", entityId: id, actorName: c.get("user").name, action: "updated", detail });
+    notifyTransaction(c, "Income changed", `${c.get("user").name} changed ${saved.component_name}`, `/books/revenue?focus=${id}`, true);
   }
   return c.json(revenueJson(saved, await logsFor(c.get("db"), "revenue", id)));
 });
@@ -958,6 +1101,7 @@ app.post("/api/revenues/:id/review-notes", async (c) => {
   const id = c.req.param("id");
   const input = await jsonObject(c.req.raw);
   await addReviewNote(c.get("db"), c.get("user").name, "revenue", "revenues", id, reviewNote(input.note), "That revenue entry is no longer here.");
+  notifyReview(c, "Review note", `${c.get("user").name} left a review note on income`, `/books/revenue?focus=${id}`);
   return c.json(revenueJson(await mustRevenue(c.get("db"), id), await logsFor(c.get("db"), "revenue", id)));
 });
 
@@ -967,6 +1111,7 @@ app.patch("/api/revenues/:id/review", async (c) => {
   const note = optionalReviewNote(input.note);
   if (note) await addReviewNote(c.get("db"), c.get("user").name, "revenue", "revenues", id, note, "That revenue entry is no longer here.");
   await setReviewFlag(c.get("db"), c.get("user").name, "revenue", "revenues", id, reviewChoice(input.needsReview), "That revenue entry is no longer here.");
+  if (note || reviewChoice(input.needsReview)) notifyReview(c, "Review updated", `${c.get("user").name} asked for a look at income`, `/books/revenue?focus=${id}`);
   return c.json(revenueJson(await mustRevenue(c.get("db"), id), await logsFor(c.get("db"), "revenue", id)));
 });
 
@@ -982,14 +1127,21 @@ registerPocket(app);
 registerUndo(app);
 registerPayables(app);
 registerDocuments(app);
+registerReminders(app, notifySharedReminder);
+registerPush(app);
+registerDevices(app);
 
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled: (event: ScheduledController, env: Env) => sendDailyReminders(env.DB, event.scheduledTime),
+};
 
 const EXPENSE_SELECT = `SELECT e.id, e.amount_cents, e.spent_on, e.note, e.category_id, c.name AS category_name,
   e.payment_method_id, pm.name AS payment_method_name, ${entryAccountSql("e", "pm")} AS account_id, acct.name AS account_name,
-  u.name AS entered_by_name, e.created_at, ${receiptColumnsSql("e", "expense")}, e.needs_review, e.vendor, e.locked
+  u.name AS entered_by_name, e.created_at, ${receiptColumnsSql("e", "expense")}, e.needs_review, e.vendor, e.locked,
+  e.spread_months, e.spread_from
   FROM expenses e
   JOIN expense_categories c ON c.id = e.category_id
   LEFT JOIN payment_methods pm ON pm.id = e.payment_method_id
@@ -1026,6 +1178,8 @@ type ExpenseRow = ReceiptColumns & {
   account_id: string;
   account_name: string | null;
   locked: number;
+  spread_months: number | null;
+  spread_from: string | null;
 };
 
 function assertExpenseUnlocked(row: ExpenseRow) {
@@ -1182,6 +1336,8 @@ function expenseJson(row: ExpenseRow, log: ActivityEntry[] = []) {
     accountId: row.account_id,
     accountName: row.account_name ?? "",
     locked: Number(row.locked) === 1,
+    spreadMonths: spreadOf(row).months,
+    spreadFrom: spreadOf(row).from,
     log,
   };
 }
@@ -1440,20 +1596,22 @@ async function listComponents(db: BookDb): Promise<{ id: string; name: string; e
   return results.map((row) => ({ id: row.id, name: row.name, entryCount: numberOf(row.entry_count) }));
 }
 
-async function readExpense(db: BookDb, input: Record<string, unknown>) {
+async function readExpense(db: BookDb, input: Record<string, unknown>, previous?: { spread_months: number | null; spread_from: string | null; spent_on: string }) {
   const categoryId = requiredId(input.categoryId, "Choose a type of expense.");
   const category = await db.prepare("SELECT id FROM expense_categories WHERE id = ?").bind(categoryId).first();
   if (!category) throw new InputError("Choose a type of expense.");
   const paymentMethodId = requiredId(input.paymentMethodId, "Choose a payment method.");
   const method = await db.prepare("SELECT id, name FROM payment_methods WHERE id = ?").bind(paymentMethodId).first<{ id: string; name: string }>();
   if (!method) throw new InputError("Choose a payment method.");
+  const spentOn = day(input.spentOn, "date");
   return {
     categoryId,
     amountCents: moneyCents(input.amount),
-    spentOn: day(input.spentOn, "date"),
+    spentOn,
     note: noteOf(input.note),
     paymentMethodId,
     accountId: await accountForMethod(db, method, input.accountId),
+    spread: readSpread(input, spentOn, previous ? spreadOf(previous) : undefined),
   };
 }
 

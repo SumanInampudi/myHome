@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { Avatar, ProfilePhoto } from "./Avatar";
 import { formatDateShort, setAmountsHidden, todayISO } from "../format";
 import { useAmountsHidden } from "../hideAmounts";
+import { refreshReminders } from "../reminders";
+import { askDiscard, hasUnsaved } from "../unsaved";
+import { useDesktop } from "./desktop/dock";
+import { Workspace, WorkspaceTools } from "./desktop/Workspace";
 import { PhoneNav } from "./PhoneNav";
+import { ReminderBell } from "./ReminderBell";
 import { Icon } from "./ui";
 import { BrandMark } from "./ui/BrandMark";
 
@@ -47,7 +52,6 @@ function AccountMenu() {
       >
         {user ? <Avatar userId={user.id} avatar={user.avatar} fallback={<Icon name="person" />} className="banner-avatar" /> : <Icon name="person" />}
       </button>
-      {/* Stays mounted so the photo cropper survives closing this menu. */}
       <div className="account-pop" role="dialog" aria-label="Account details" hidden={!open}>
         <ProfilePhoto onCrop={() => setOpen(false)} />
         <b>{user?.name}</b>
@@ -61,11 +65,22 @@ function AccountMenu() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
   const amountsHidden = useAmountsHidden();
+  const desktop = useDesktop();
+  const [refreshes, setRefreshes] = useState(0);
+
+  async function signOut() {
+    if (hasUnsaved() && !(await askDiscard())) return;
+    await logout();
+    navigate("/");
+  }
+
   return (
-    <div className="app-shell phone-shell">
+    <div className={desktop ? "app-shell desktop" : "app-shell phone-shell"}>
       <header className="top-banner">
-        <div className="banner-row phone-top">
+        <div className={desktop ? "banner-row" : "banner-row phone-top"}>
           <NavLink to="/books" end className="banner-brand" aria-label="My Pocket overview">
             <BrandMark />
             <span className="banner-brand-text">
@@ -73,8 +88,9 @@ export function Shell({ children }: { children: ReactNode }) {
               <small>Home books</small>
             </span>
           </NavLink>
+          {desktop ? <WorkspaceTools /> : null}
           <div className="header-tools">
-            <time className="header-date" dateTime={todayISO()}>{formatDateShort(todayISO())}</time>
+            {desktop ? null : <time className="header-date" dateTime={todayISO()}>{formatDateShort(todayISO())}</time>}
             <button
               type="button"
               className={amountsHidden ? "icon-btn amounts-toggle on" : "icon-btn amounts-toggle"}
@@ -85,18 +101,35 @@ export function Shell({ children }: { children: ReactNode }) {
             >
               <Icon name={amountsHidden ? "eyeoff" : "eye"} />
             </button>
-            <NavLink to="/books/search" className="icon-btn" aria-label="Search" title="Search">
-              <Icon name="search" />
-            </NavLink>
-            <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh" onClick={() => window.location.reload()}>
+            <ReminderBell />
+            {desktop ? null : (
+              <NavLink to="/books/search" className="icon-btn" aria-label="Search" title="Search">
+                <Icon name="search" />
+              </NavLink>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Refresh"
+              title="Refresh"
+              onClick={() => {
+                setRefreshes((count) => count + 1);
+                void refreshReminders();
+              }}
+            >
               <Icon name="refresh" />
             </button>
             <AccountMenu />
+            {desktop ? (
+              <button type="button" className="icon-btn" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}>
+                <Icon name="signout" />
+              </button>
+            ) : null}
           </div>
         </div>
       </header>
-      <div className="app-main">{children}</div>
-      <PhoneNav />
+      {desktop ? <Workspace refresh={refreshes}>{children}</Workspace> : <div className="app-main" key={refreshes}>{children}</div>}
+      {desktop ? null : <PhoneNav />}
     </div>
   );
 }

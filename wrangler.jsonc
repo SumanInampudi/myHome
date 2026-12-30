@@ -26,5 +26,8 @@
 			"binding": "RECEIPTS",
 			"bucket_name": "myhome-receipts"
 		}
-	]
+	],
+	"triggers": {
+		"crons": ["30 * * * *"]
+	}
 }

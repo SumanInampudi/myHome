@@ -1,5 +1,6 @@
 import { InputError } from "./errors";
 import { istToday } from "./reports";
+import { moveCategories, spreadMoves } from "./spread";
 import type { BookDb } from "./types";
 
 const CLOSED_LINE = "This was a change in a closed month.";
@@ -192,7 +193,8 @@ function moneyRows(rows: MoneyRow[]): { name: string; totalCents: number }[] {
 export async function buildMonthSheet(db: BookDb, month: string) {
   const start = `${month}-01`;
   const end = `${shiftMonth(month, 1)}-01`;
-  const [revenue, expenses, close, categories, investors, flagged] = await Promise.all([
+  const movesPromise = spreadMoves(db);
+  const [revenue, expenses, close, categories, funds, flagged, unlocked, missingReceipts] = await Promise.all([
     db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM revenues WHERE received_on >= ? AND received_on < ?").bind(start, end).first<{ total: number }>(),
     db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM expenses WHERE spent_on >= ? AND spent_on < ?").bind(start, end).first<{ total: number }>(),
     db.prepare("SELECT is_closed FROM month_closes WHERE month = ?").bind(month).first<{ is_closed: number }>(),
@@ -209,11 +211,11 @@ export async function buildMonthSheet(db: BookDb, month: string) {
       .all<MoneyRow>(),
     db
       .prepare(
-        `SELECT investor_name AS name, SUM(amount_cents) AS total_cents
-         FROM investments
-         WHERE invested_on >= ? AND invested_on < ?
-         GROUP BY investor_name
-         ORDER BY total_cents DESC, investor_name`,
+        `SELECT f.name AS name, COALESCE(SUM(e.amount_cents), 0) AS total_cents
+         FROM fund_entries e JOIN mutual_funds f ON f.id = e.fund_id
+         WHERE e.kind = 'buy' AND e.moved_on >= ? AND e.moved_on < ?
+         GROUP BY f.id
+         ORDER BY total_cents DESC, f.name`,
       )
       .bind(start, end)
       .all<MoneyRow>(),
@@ -238,16 +240,31 @@ export async function buildMonthSheet(db: BookDb, month: string) {
       )
       .bind(start, end, start, end, start, end)
       .all<FlagRow>(),
+    db.prepare(
+      `SELECT COUNT(*) AS n FROM (
+         SELECT id FROM expenses WHERE spent_on >= ? AND spent_on < ? AND locked = 0
+         UNION ALL
+         SELECT id FROM revenues WHERE received_on >= ? AND received_on < ? AND locked = 0
+       )`,
+    ).bind(start, end, start, end).first<{ n: number }>(),
+    db.prepare(
+      `SELECT COUNT(*) AS n FROM expenses
+       WHERE spent_on >= ? AND spent_on < ? AND amount_cents >= 500000
+         AND (receipt_name IS NULL OR receipt_name = '')
+         AND NOT EXISTS (SELECT 1 FROM extra_receipts r WHERE r.entity_kind = 'expense' AND r.entity_id = expenses.id)`,
+    ).bind(start, end).first<{ n: number }>().catch(() => ({ n: 0 })),
   ]);
+  const moves = await movesPromise;
   const cameInCents = numberOf(revenue?.total);
-  const wentOutCents = numberOf(expenses?.total);
+  const spentCents = numberOf(expenses?.total);
+  const wentOutCents = spentCents + moves.filter((move) => move.month === month).reduce((sum, move) => sum + move.cents, 0);
   return {
     month,
     cameInCents,
     wentOutCents,
     keptCents: cameInCents - wentOutCents,
-    byCategory: moneyRows(categories.results),
-    investors: moneyRows(investors.results),
+    byCategory: moveCategories(moneyRows(categories.results), moves, month, month),
+    funds: moneyRows(funds.results),
     flagged: flagged.results.map((row) => ({
       kind: kindOf(row.kind),
       id: row.id,
@@ -257,6 +274,11 @@ export async function buildMonthSheet(db: BookDb, month: string) {
       note: row.note ?? "",
     })),
     isClosed: Number(close?.is_closed) === 1,
+    open: {
+      unlocked: numberOf(unlocked?.n),
+      missingReceipts: numberOf(missingReceipts?.n),
+      reviews: flagged.results.length,
+    },
   };
 }
 

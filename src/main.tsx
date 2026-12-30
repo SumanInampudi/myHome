@@ -7,9 +7,14 @@ import { ConfirmHost } from "./confirm";
 import { LoadLockProvider } from "./loadLock";
 import { ThemeProvider } from "./theme";
 import { UpdateNotice } from "./UpdateNotice";
+import { PushPrompt } from "./components/PushPrompt";
+import { UnsavedGuard } from "./components/UnsavedGuard";
 import "./styles.css";
 import "./polish.css";
 import "./settings.css";
+import "./desktop.css";
+import "./port.css";
+import "./quickAdd.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing root");
@@ -22,6 +27,8 @@ createRoot(root).render(
           <AuthProvider>
             <App />
             <UpdateNotice />
+            <PushPrompt />
+            <UnsavedGuard />
             <ConfirmHost />
           </AuthProvider>
         </LoadLockProvider>

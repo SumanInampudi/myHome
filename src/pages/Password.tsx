@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../api";
+import { PasswordInput } from "../components/PasswordInput";
 import { Banner, Field } from "../components/ui";
+import { useFormGuard } from "../unsaved";
 
 export function PasswordForm() {
   const [currentPassword, setCurrentPassword] = useState("");
@@ -9,6 +11,7 @@ export function PasswordForm() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  useFormGuard(true, { currentPassword, newPassword, confirm });
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -40,34 +43,13 @@ export function PasswordForm() {
           {error ? <Banner tone="error">{error}</Banner> : null}
           {message ? <Banner tone="ok">{message}</Banner> : null}
           <Field label="Current password">
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              minLength={8}
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-            />
+            <PasswordInput autoComplete="current-password" required minLength={8} value={currentPassword} onChange={setCurrentPassword} />
           </Field>
           <Field label="New password">
-            <input
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-            />
+            <PasswordInput autoComplete="new-password" required minLength={8} value={newPassword} onChange={setNewPassword} />
           </Field>
           <Field label="Repeat new password">
-            <input
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={confirm}
-              onChange={(event) => setConfirm(event.target.value)}
-            />
+            <PasswordInput autoComplete="new-password" required minLength={8} value={confirm} onChange={setConfirm} />
           </Field>
           <button className="btn primary" type="submit" disabled={saving}>
             {saving ? "Saving…" : "Update password"}

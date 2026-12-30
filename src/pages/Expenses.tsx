@@ -9,19 +9,24 @@ import { paymentIcon } from "../paymentIcon";
 import { confirmClosedMonth, SaveCancelled } from "../closedMonth";
 import { CountMoney } from "../components/CountMoney";
 import { EmptyLeaf } from "../components/EmptyLeaf";
+import { useDesktop } from "../components/desktop/dock";
 import { flyMoney } from "../components/ledger/moneyFlight";
+import { QuickExpenses } from "../components/ledger/QuickExpenses";
 import { ReceiptDraft, ReceiptGallery, ReceiptInput } from "../components/ledger/ReceiptSet";
 import { ReceiptViewer } from "../components/ledger/ReceiptViewer";
 import { ReviewThread } from "../components/ledger/ReviewThread";
 import { SiteCalendar } from "../components/ledger/SiteCalendar";
+import { SpreadField } from "../components/ledger/SpreadField";
 import { CategoryBadge, CategoryLabel } from "../components/NamedLabel";
 import { DetailList } from "../components/PeekList";
 import { useUndo } from "../components/UndoToast";
 import { BottomSheet, Icon, IndianDateInput, RupeeInput, useTitle } from "../components/ui";
 import { SheetActions } from "../components/ui/SheetActions";
 import { moneyPlain, maskAmounts, formatDateLong, formatDateShort, formatDateTime, money, paiseToInput, shiftISODate, todayISO } from "../format";
-import { deleteReceipt, isImageReceipt, MAX_RECEIPTS, pickReceipts, receiptCountLabel, receiptUrl, uploadReceipts } from "../receipts";
+import { deleteReceipt, isImageReceipt, MAX_RECEIPTS, pickReceipts, RECEIPT_ACCEPT, receiptCountLabel, receiptUrl, uploadReceipts } from "../receipts";
+import { isSpread, NO_SPREAD, spreadBody, spreadDraftOf, spreadLeft, spreadOfEntry, spreadRange, spreadTag, type SpreadDraft } from "../spread";
 import type { Expense, NamedOption, Receipt } from "../types";
+import { closeForm, useFormGuard, useUnsaved } from "../unsaved";
 import { useLoad } from "../useLoad";
 
 type ExpensePage = { entries: Expense[]; categories: NamedOption[]; paymentMethods: NamedOption[]; closedMonths: string[] };
@@ -208,6 +213,8 @@ function SiteExpenseFields({
   pocket,
   onBank,
   onCard,
+  spread,
+  onSpread,
 }: {
   pocket?: Pocket;
   onBank?: (id: string) => void;
@@ -248,6 +255,8 @@ function SiteExpenseFields({
   newPayRef: RefObject<HTMLInputElement | null>;
   detailsOpen: boolean;
   onDetailsOpen: (value: boolean) => void;
+  spread: SpreadDraft;
+  onSpread: (value: SpreadDraft) => void;
 }) {
   const savedReceipts = editingEntry?.receipts ?? [];
   const { quickAmounts } = useSettings();
@@ -411,12 +420,14 @@ function SiteExpenseFields({
           </div>
         ) : null}
       </section>
+      <SpreadField value={spread} onChange={onSpread} day={date ?? editingEntry?.spentOn ?? todayISO()} cents={amountToPaise(amount)} />
     </>
   );
 }
 
 export function Expenses() {
   const settings = useSettings();
+  const desktop = useDesktop();
   const [saveDone, setSaveDone] = useState(false);
   const { data, error, reload } = useLoad(() => api<ExpensePage>("/api/expenses"));
   const { data: revenueDays } = useLoad(() => api<DayTotals>("/api/day-totals"));
@@ -479,7 +490,12 @@ export function Expenses() {
   const [creating, setCreating] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [sheetDetailsOpen, setSheetDetailsOpen] = useState(true);
+  const [spread, setSpread] = useState<SpreadDraft>(NO_SPREAD);
+  const [sheetSpread, setSheetSpread] = useState<SpreadDraft>(NO_SPREAD);
+  const [quickDay, setQuickDay] = useState<string | null>(null);
   const [linesOpen, setLinesOpen] = useState(settings.linesOpen);
+  const receiptPick = useRef<HTMLInputElement>(null);
+  const receiptTarget = useRef<Expense | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const newTypeRef = useRef<HTMLInputElement>(null);
   const newPayRef = useRef<HTMLInputElement>(null);
@@ -552,6 +568,17 @@ export function Expenses() {
   const receiptView = receiptViewId ? entries.find((entry) => entry.id === receiptViewId && entry.receiptName) ?? null : null;
   const sheetOpen = sheetMode === "add" || Boolean(detail);
   const editingEntry = sheetMode === "edit" ? detail : null;
+  useUnsaved(Boolean(data) && isToday && Boolean(amount || categoryId || note.trim() || files.length || spread.on || newTypeName.trim()), () => true);
+  const sheetDirty = useFormGuard(sheetMode === "add" || sheetMode === "edit", {
+    sheetSpentOn,
+    sheetAmount,
+    sheetCategoryId,
+    sheetPaymentMethodId,
+    sheetNote,
+    sheetSpread,
+    files: sheetFiles.map((file) => file.name + file.size),
+    newType: sheetNewTypeName,
+  });
   const accounts = balances?.accounts ?? [];
   const multiBank = banksOf(accounts).length > 1;
   const pocketBase = balances ? { accounts, methods: data?.paymentMethods ?? [] } : null;
@@ -620,6 +647,14 @@ export function Expenses() {
     setSheetNewTypeName("");
     setSheetNewPayOpen(false);
     setSheetNewPayName("");
+  }
+
+  function requestCloseSheets() {
+    if (sheetMode === "add" || sheetMode === "edit") {
+      void closeForm(sheetDirty, closeSheets);
+      return;
+    }
+    closeSheets();
   }
 
   function openLine(entry: Expense) {
@@ -702,6 +737,7 @@ export function Expenses() {
     setNewPayOpen(false);
     setNewPayName("");
     setDetailsOpen(true);
+    setSpread(NO_SPREAD);
     if (!keepDate) setSpentOn(todayISO());
   }
 
@@ -726,6 +762,7 @@ export function Expenses() {
     setSheetNewPayOpen(false);
     setSheetNewPayName("");
     setSheetDetailsOpen(true);
+    setSheetSpread(NO_SPREAD);
     setSheetError("");
   }
 
@@ -770,6 +807,7 @@ export function Expenses() {
     setSheetNewPayOpen(false);
     setSheetNewPayName("");
     setSheetDetailsOpen(true);
+    setSheetSpread(spreadDraftOf(entry));
     setSheetError("");
     setDetailPanel(null);
     setSheetMode("edit");
@@ -838,12 +876,14 @@ export function Expenses() {
     note: string;
     files: File[];
     spentOn: string;
+    spread: SpreadDraft;
   }): Promise<{ entry: Expense; receiptNote: string }> {
     if (!options.spentOn) throw new Error("Choose a date.");
     if (!options.categoryId) throw new Error("Choose a type.");
     if (!options.paymentMethodId) throw new Error("Choose a payment method.");
     const paise = amountToPaise(options.amount);
     if (paise == null) throw new Error("Enter an amount.");
+    const covers = spreadBody(options.spread, options.spentOn);
     const previous = options.editingId ? entries.find((entry) => entry.id === options.editingId) : undefined;
     if (!(await confirmClosedMonth([options.spentOn, previous?.spentOn ?? ""], closedMonths))) throw new SaveCancelled();
     const duplicate = findDuplicate(paise, options.categoryId, options.spentOn, options.editingId);
@@ -863,6 +903,7 @@ export function Expenses() {
         categoryId: options.categoryId,
         paymentMethodId: options.paymentMethodId,
         accountId: options.paymentMethodId === CARD_METHOD ? options.cardId : options.bankId,
+        ...covers,
       }),
     });
     if (options.paymentMethodId === CARD_METHOD) rememberCard(entry.accountId);
@@ -889,9 +930,10 @@ export function Expenses() {
         note,
         files,
         spentOn,
+        spread,
       });
       setSaved(`Saved ${moneyPlain(entry.amountCents)} · ${entry.categoryName} · ${entry.paymentMethodName || "—"}.${receiptNote}`);
-      offerUndo(`/api/expenses/${entry.id}/undo`, `${moneyPlain(entry.amountCents)} · ${entry.categoryName}`);
+      offerSavedExpense(entry, files.length > 0);
       resetDraft(true);
       setSaveDone(true);
       window.setTimeout(() => setSaveDone(false), 1400);
@@ -927,11 +969,12 @@ export function Expenses() {
         note: sheetNote,
         files: sheetFiles,
         spentOn: sheetSpentOn,
+        spread: sheetSpread,
       });
       const verb = editingId ? "Updated" : "Saved";
       const moved = entry.spentOn !== spentOn ? ` Saved on ${formatDateLong(entry.spentOn)}.` : "";
       setSaved(`${verb} ${moneyPlain(entry.amountCents)} · ${entry.categoryName} · ${entry.paymentMethodName || "—"}.${moved}${receiptNote}`);
-      if (!editingId) offerUndo(`/api/expenses/${entry.id}/undo`, `${moneyPlain(entry.amountCents)} · ${entry.categoryName}`);
+      if (!editingId) offerSavedExpense(entry, sheetFiles.length > 0);
       closeSheets();
       resetSheetDraft();
       await reload({ silent: true });
@@ -970,6 +1013,22 @@ export function Expenses() {
     }
   }
 
+  function offerSavedExpense(entry: Expense, hadFiles: boolean) {
+    const label = `${moneyPlain(entry.amountCents)} · ${entry.categoryName}`;
+    const path = `/api/expenses/${entry.id}/undo`;
+    if (hadFiles) {
+      offerUndo(path, label);
+      return;
+    }
+    offerUndo(path, label, {
+      label: "Add receipt",
+      onClick: () => {
+        receiptTarget.current = { ...entry, receipts: entry.receipts ?? [], locked: Boolean(entry.locked) };
+        receiptPick.current?.click();
+      },
+    });
+  }
+
   async function attachReceipts(entry: Expense, picked: File[]) {
     if (entry.locked) {
       setDetailError("That expense is locked and cannot be changed.");
@@ -1006,6 +1065,18 @@ export function Expenses() {
     await reload({ silent: true });
   }
 
+  useEffect(() => {
+    if (!data) return;
+    if (searchParams.get("new") !== "1") return;
+    setSearchParams((params) => {
+      params.delete("new");
+      return params;
+    }, { replace: true });
+    openAdd();
+    setSheetSpentOn(todayISO());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open once when asked
+  }, [data, searchParams]);
+
   const sheetTitle = sheetMode === "add" ? "Add expense" : sheetMode === "edit" ? "Edit expense" : detail ? money(detail.amountCents) : "Expense";
   const historyRows = detail
     ? detail.log.length > 0
@@ -1016,6 +1087,20 @@ export function Expenses() {
   return (
     <div className="site-mode">
       {undoToast}
+      <input
+        ref={receiptPick}
+        type="file"
+        accept={RECEIPT_ACCEPT}
+        multiple
+        hidden
+        onChange={(event) => {
+          const picked = [...(event.target.files ?? [])];
+          event.target.value = "";
+          const entry = receiptTarget.current;
+          receiptTarget.current = null;
+          if (entry && picked.length) void attachReceipts(entry, picked);
+        }}
+      />
       {error ? <p className="site-alert">{maskAmounts(error)}</p> : null}
       <div className="site-daybar">
         <button type="button" className="site-cal-nav" aria-label="Previous day" onClick={() => selectDay(shiftISODate(spentOn, -1))}>
@@ -1048,6 +1133,9 @@ export function Expenses() {
             Today
           </button>
         ) : null}
+        <button type="button" className="site-cal-today site-quick" onClick={() => setQuickDay(spentOn)}>
+          Quick add
+        </button>
       </div>
       {isToday ? (
         <form
@@ -1095,6 +1183,8 @@ export function Expenses() {
             pocket={pocketBase ? { ...pocketBase, bankId, cardId } : undefined}
             onBank={setBankId}
             onCard={setCardId}
+            spread={spread}
+            onSpread={setSpread}
           />
           {formError ? <p className="site-alert">{maskAmounts(formError)}</p> : null}
           {saved ? (
@@ -1247,13 +1337,13 @@ export function Expenses() {
                       onClick={() => openLine(entry)}
                     >
                       <small className="site-line-meta">
-                        {entry.note
+                        {[isSpread(entry) ? spreadTag(entry) : "", entry.note
                           ? !payIcon && entry.paymentMethodName
                             ? `${entry.paymentMethodName} · ${entry.note}`
                             : entry.note
                           : !payIcon && entry.paymentMethodName
                             ? entry.paymentMethodName
-                            : "No note"}
+                            : isSpread(entry) ? "" : "No note"].filter(Boolean).join(" · ") || "No note"}
                       </small>
                     </button>
                   </span>
@@ -1278,6 +1368,29 @@ export function Expenses() {
         </ul>
         ) : null}
       </section>
+      {quickDay && data ? (
+        <QuickExpenses
+          startDay={quickDay}
+          entries={entries}
+          categories={[...favoriteTypes, ...categories.filter((category) => !favoriteTypes.includes(category)).sort((a, b) => b.entryCount - a.entryCount)]}
+          favoriteCount={favoriteTypes.length}
+          paymentMethods={paymentMethods}
+          defaultPayment={defaultPayment || (paymentMethods.some((method) => method.id === paymentMethodId) ? paymentMethodId : "")}
+          accounts={accounts}
+          closedMonths={closedMonths}
+          desktop={desktop}
+          onClose={() => setQuickDay(null)}
+          onSaved={({ day, count, totalCents }) => {
+            setQuickDay(null);
+            setFormError("");
+            setSpentOn(day);
+            setCalendarMonth(day.slice(0, 7));
+            setLinesOpen(true);
+            setSaved(`Saved ${count} ${count === 1 ? "expense" : "expenses"} · ${moneyPlain(totalCents)}.`);
+            void reload({ silent: true });
+          }}
+        />
+      ) : null}
       {receiptView ? (
         <ReceiptViewer
           book="expenses"
@@ -1292,7 +1405,7 @@ export function Expenses() {
         open={sheetOpen}
         title={sheetTitle}
         dialog
-        onClose={closeSheets}
+        onClose={requestCloseSheets}
         autoFocus={sheetMode == null}
       >
         {sheetMode === "add" || sheetMode === "edit" ? (
@@ -1348,6 +1461,8 @@ export function Expenses() {
               }
               onBank={setSheetBankId}
               onCard={setSheetCardId}
+              spread={sheetSpread}
+              onSpread={setSheetSpread}
             />
             {sheetError ? <p className="site-alert">{maskAmounts(sheetError)}</p> : null}
             <SheetActions
@@ -1358,7 +1473,7 @@ export function Expenses() {
                   setSheetError("");
                   return;
                 }
-                closeSheets();
+                requestCloseSheets();
               }}
               actionLabel={sheetMode === "edit" ? "Save changes" : "Add expense"}
               actionIcon={sheetMode === "edit" ? "check" : "plus"}
@@ -1379,6 +1494,12 @@ export function Expenses() {
                 { label: "Type", value: <CategoryLabel name={detail.categoryName} /> },
                 { label: "Payment", value: [detail.paymentMethodName || "—", detail.paymentMethodId === CARD_METHOD || (multiBank && detail.accountId !== CASH_ACCOUNT) ? detail.accountName : ""].filter(Boolean).join(" · ") },
                 { label: "Date", value: formatDateLong(detail.spentOn) },
+                ...(isSpread(detail)
+                  ? [
+                      { label: "Covers", value: spreadRange(spreadOfEntry(detail).from, spreadOfEntry(detail).to) },
+                      { label: "Left to use", value: money(spreadLeft(detail, todayISO().slice(0, 7))) },
+                    ]
+                  : []),
                 { label: "Note", value: detail.note || "—" },
                 { label: "Entered by", value: <PersonName name={detail.enteredByName} /> },
                 { label: "Lock", value: detail.locked ? "Locked" : "Open" },

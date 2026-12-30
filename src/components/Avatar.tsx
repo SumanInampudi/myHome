@@ -74,6 +74,10 @@ export function PersonPhoto({ name, id, fallback = null, className = "person-pho
   return src ? <Photo src={src} className={className} fallback={fallback} /> : <>{fallback}</>;
 }
 
+export function joinMeta(parts: (string | null | undefined)[]): string {
+  return parts.map((part) => part?.trim()).filter(Boolean).join(" · ");
+}
+
 /** A person's name with their profile photo in front of it. */
 export function PersonName({ name, id }: { name: string | null | undefined; id?: string | null }) {
   const src = usePhoto(name, id);

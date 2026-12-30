@@ -455,10 +455,10 @@ export function Receivables() {
           </Field>
           <div className="row-two">
             <Field label="Lent on">
-              <IndianDateInput required value={lentOn} onChange={setLentOn} />
+              <IndianDateInput required label="Lent on" value={lentOn} onChange={setLentOn} />
             </Field>
             <Field label="Due date (optional)">
-              <IndianDateInput value={dueOn} onChange={setDueOn} />
+              <IndianDateInput label="Due date" value={dueOn} onChange={setDueOn} />
             </Field>
           </div>
           <label className="check-row">
@@ -526,7 +526,7 @@ export function Receivables() {
             <AccountSelect accounts={accountList?.accounts ?? []} value={payInto} onChange={setPayInto} />
           </Field>
           <Field label="Received on">
-            <IndianDateInput required value={paidOn} onChange={onPaidOnChange} />
+            <IndianDateInput required label="Received on" value={paidOn} onChange={onPaidOnChange} />
           </Field>
           <Field label="Note (optional)">
             <input

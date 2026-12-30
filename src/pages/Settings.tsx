@@ -1,12 +1,16 @@
 import { BankPick } from "../bankLogos";
 import { useEffect, useState, type ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { banksOf, cardsOf, type AccountList } from "../accounts";
 import { ProfilePhoto } from "../components/Avatar";
 import { CategoryBadge } from "../components/NamedLabel";
+import { PasskeySetting } from "../components/PasskeySetting";
 import { TAB_CHOICES } from "../components/PhoneNav";
+import { PushSetting } from "../components/PushSetting";
 import { Banner, Button, Field, Icon, PageHeader, Panel, useTitle } from "../components/ui";
+import type { IconName } from "../components/ui/Icon";
 import { askConfirm } from "../confirm";
 import { formatIndianMoneyInput, groupIndianDigits, money } from "../format";
 import {
@@ -15,13 +19,19 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_TABS,
   MAX_FAVORITES,
+  OPTIONAL_ALERTS,
   REMINDER_DAYS,
+  REMINDER_LEAD_DAYS,
   REPORT_PERIODS,
   START_PAGES,
+  SUMMARY_EVERY,
+  SUMMARY_HOURS,
   TEXT_SIZES,
   updateSettings,
   useSaveState,
   useSettings,
+  WEEKDAYS,
+  type OptionalAlert,
   type Settings as SettingsValue,
 } from "../settings";
 import { PALETTES, useTheme } from "../theme";
@@ -31,6 +41,28 @@ import { PasswordForm } from "./Password";
 
 const TEXT_LABELS: Record<SettingsValue["textSize"], string> = { small: "Small", normal: "Normal", large: "Large", xlarge: "Extra large" };
 const PERIOD_LABELS: Record<SettingsValue["reportPeriod"], string> = { week: "This week", month: "This month", year: "This year", all: "All time" };
+const SUMMARY_LABELS: Record<SettingsValue["summaryEvery"], string> = { daily: "Every day", weekly: "Every week", off: "Off" };
+const WEEKDAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const ALERT_LABELS: Record<OptionalAlert, { label: string; hint: string }> = {
+  bill: { label: "Bills", hint: "Unpaid bills this month." },
+  document: { label: "Documents", hint: "Documents that expire soon." },
+  review: { label: "Reviews", hint: "Entries waiting for a review." },
+  unlocked: { label: "Unlocked entries", hint: "Entries that are not locked yet." },
+  card: { label: "Card payments", hint: "Credit card payments that are due." },
+};
+const SETTING_SECTIONS: { id: string; title: string; hint: string; icon: IconName }[] = [
+  { id: "profile", title: "Profile", hint: "Name, photo, and email", icon: "person" },
+  { id: "expenses", title: "Expenses", hint: "Payment, favorites, and quick amounts", icon: "cash" },
+  { id: "display", title: "Display", hint: "Theme, text size, and hidden amounts", icon: "sun" },
+  { id: "navigation", title: "Navigation", hint: "Start page, reports, and tabs", icon: "home" },
+  { id: "notifications", title: "Notifications", hint: "Reminders, summaries, and alerts", icon: "bell" },
+  { id: "account", title: "Account", hint: "Face ID, password, and other devices", icon: "lock" },
+];
+function hourLabel(hour: number) {
+  const suffix = hour < 12 ? "am" : "pm";
+  const shown = hour % 12 || 12;
+  return `${shown}:00 ${suffix}`;
+}
 function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (next: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={checked} className="setting-toggle" onClick={() => onChange(!checked)}>
@@ -128,6 +160,8 @@ function QuickAmounts({ values }: { values: number[] }) {
 
 export function Settings() {
   const { user } = useAuth();
+  const { hash } = useLocation();
+  const section = SETTING_SECTIONS.find((item) => item.id === hash.replace("#", ""));
   const settings = useSettings();
   const save = useSaveState();
   const { palette, setPalette } = useTheme();
@@ -205,10 +239,10 @@ export function Settings() {
   return (
     <div className="page settings-page">
       <PageHeader
-        back="/books"
+        back={section ? "/books/settings" : "/books"}
         eyebrow={user?.name ?? "Account"}
-        title="Settings"
-        lede="These choices are saved to your account and follow you to any device you sign in on."
+        title={section ? section.title : "Settings"}
+        lede={section ? "These choices are saved to your account and follow you to any device you sign in on." : "Open one section at a time. These choices follow you to any device you sign in on."}
         action={
           <span className={`setting-status ${save.status}`} role="status">
             {save.status === "saving" ? "Saving…" : save.status === "saved" ? (
@@ -222,8 +256,22 @@ export function Settings() {
       {save.status === "error" ? <Banner tone="error">{save.error}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
 
-      <div className="settings-grid">
-        <div className="settings-col">
+      {section ? null : (
+        <div className="setting-sections">
+          {SETTING_SECTIONS.map((item) => (
+            <Link key={item.id} className="setting-section" to={`/books/settings#${item.id}`}>
+              <Icon name={item.icon} />
+              <span>
+                <b>{item.title}</b>
+                <small>{item.hint}</small>
+              </span>
+              <Icon name="next" />
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {section?.id === "profile" ? (
           <Panel title="Profile">
             <div className="settings-profile">
               <ProfilePhoto />
@@ -233,7 +281,9 @@ export function Settings() {
               </div>
             </div>
           </Panel>
+      ) : null}
 
+      {section?.id === "expenses" ? (
           <Panel title="Expenses">
             <div className="setting-list">
               <Choice
@@ -281,28 +331,12 @@ export function Settings() {
               ) : null}
             </div>
           </Panel>
+      ) : null}
 
-          <Panel title="Page defaults">
+      {section?.id === "account" ? (
+          <Panel title="Account">
             <div className="setting-list">
-              <Choice label="Reports open on" value={settings.reportPeriod} options={REPORT_PERIODS.map((id) => ({ id, label: PERIOD_LABELS[id] }))} onChange={(reportPeriod) => updateSettings({ reportPeriod })} />
-              <Choice
-                label="Remind me about expiring documents"
-                value={settings.reminderDays}
-                options={REMINDER_DAYS.map((id) => ({ id: id as number, label: `${id} days before` }))}
-                onChange={(reminderDays) => updateSettings({ reminderDays })}
-              />
-              <Choice
-                label="Remind me about credit card payments"
-                value={settings.cardReminderDays}
-                options={CARD_REMINDER_DAYS.map((id) => ({ id: id as number, label: `${id} days before` }))}
-                onChange={(cardReminderDays) => updateSettings({ cardReminderDays })}
-              />
-            </div>
-          </Panel>
-
-          <Panel title="Privacy and account">
-            <div className="setting-list">
-              <Toggle label="Hide amounts when I open My Pocket" hint="Use the eye button at the top to show them." checked={settings.hideOnOpen} onChange={(hideOnOpen) => updateSettings({ hideOnOpen })} />
+              <PasskeySetting />
               <Group
                 label="Password"
                 hint={passwordOpen ? "There is no reset email, so keep the new one somewhere you can find it." : undefined}
@@ -328,8 +362,9 @@ export function Settings() {
               </Group>
             </div>
           </Panel>
-        </div>
-        <div className="settings-col">
+      ) : null}
+
+      {section?.id === "display" ? (
           <Panel title="Display">
             <div className="setting-list">
               <Group label="Theme" hint={PALETTES.find((option) => option.id === palette)?.name}>
@@ -364,9 +399,12 @@ export function Settings() {
               </Group>
               <Toggle label="Animations" hint="Motion when pages open, amounts change, and entries are saved." checked={settings.animations} onChange={(animations) => updateSettings({ animations })} />
               <Toggle label="Show paise" hint={`Amounts look like ${money(125050)}.`} checked={settings.showPaise} onChange={(showPaise) => updateSettings({ showPaise })} />
+              <Toggle label="Hide amounts when I open My Pocket" hint="Use the eye button at the top to show them." checked={settings.hideOnOpen} onChange={(hideOnOpen) => updateSettings({ hideOnOpen })} />
             </div>
           </Panel>
+      ) : null}
 
+      {section?.id === "navigation" ? (
           <Panel title="Navigation">
             <div className="setting-list">
               <Choice
@@ -375,6 +413,7 @@ export function Settings() {
                 options={START_PAGES.map((page) => ({ id: page.to as string, label: page.label }))}
                 onChange={(startPage) => updateSettings({ startPage })}
               />
+              <Choice label="Reports open on" value={settings.reportPeriod} options={REPORT_PERIODS.map((id) => ({ id, label: PERIOD_LABELS[id] }))} onChange={(reportPeriod) => updateSettings({ reportPeriod })} />
               <Group
                 label="Phone tab bar"
                 hint="The four tabs along the bottom, next to Menu."
@@ -403,8 +442,62 @@ export function Settings() {
               </Group>
             </div>
           </Panel>
-        </div>
-      </div>
+      ) : null}
+
+      {section?.id === "notifications" ? (
+          <Panel title="Reminders and notifications">
+            <div className="setting-list">
+              <PushSetting />
+              <Choice
+                label="Remind me about expiring documents"
+                value={settings.reminderDays}
+                options={REMINDER_DAYS.map((id) => ({ id: id as number, label: `${id} days before` }))}
+                onChange={(reminderDays) => updateSettings({ reminderDays })}
+              />
+              <Choice
+                label="Remind me about credit card payments"
+                value={settings.cardReminderDays}
+                options={CARD_REMINDER_DAYS.map((id) => ({ id: id as number, label: `${id} days before` }))}
+                onChange={(cardReminderDays) => updateSettings({ cardReminderDays })}
+              />
+              <Group label="Reminder summary" hint="A notification listing what is waiting. Times are India time.">
+                <Choice label="How often" value={settings.summaryEvery} options={SUMMARY_EVERY.map((id) => ({ id, label: SUMMARY_LABELS[id] }))} onChange={(summaryEvery) => updateSettings({ summaryEvery })} />
+                {settings.summaryEvery === "off" ? null : (
+                  <div className="setting-pair">
+                    {settings.summaryEvery === "weekly" ? (
+                      <Choice label="Day" value={settings.summaryWeekday} options={WEEKDAYS.map((id) => ({ id: id as number, label: WEEKDAY_LABELS[id] }))} onChange={(summaryWeekday) => updateSettings({ summaryWeekday })} />
+                    ) : null}
+                    <Choice label="Time" value={settings.summaryHour} options={SUMMARY_HOURS.map((id) => ({ id: id as number, label: hourLabel(id) }))} onChange={(summaryHour) => updateSettings({ summaryHour })} />
+                  </div>
+                )}
+              </Group>
+              <Group label="Notify me right away" hint="Sent to devices where notifications are on.">
+                <Toggle label="Reviews" hint="When someone flags an entry or replies on a review." checked={settings.notifyReview} onChange={(notifyReview) => updateSettings({ notifyReview })} />
+                <Toggle label="New shared reminders" hint="When someone adds a reminder for everyone." checked={settings.notifyReminder} onChange={(notifyReminder) => updateSettings({ notifyReminder })} />
+                <Toggle label="New transactions" hint="When someone else adds an expense or income." checked={settings.notifyTransactions} onChange={(notifyTransactions) => updateSettings({ notifyTransactions })} />
+                <Toggle label="Edited transactions" hint="When someone else changes an expense or income." checked={settings.notifyEdits} onChange={(notifyEdits) => updateSettings({ notifyEdits })} />
+                <Toggle label="Sign-ins and sign-outs" hint="When someone signs in or taps Sign out. Automatic sign-outs after being idle aren't sent." checked={settings.notifySignIns} onChange={(notifySignIns) => updateSettings({ notifySignIns })} />
+              </Group>
+              <Group label="Reminders from your books" hint="These show on the bell and in your summary. Reminders you add always show.">
+                {OPTIONAL_ALERTS.map((kind) => (
+                  <Toggle
+                    key={kind}
+                    label={ALERT_LABELS[kind].label}
+                    hint={ALERT_LABELS[kind].hint}
+                    checked={!settings.hiddenAlerts.includes(kind)}
+                    onChange={(on) => updateSettings({ hiddenAlerts: on ? settings.hiddenAlerts.filter((item) => item !== kind) : [...settings.hiddenAlerts, kind] })}
+                  />
+                ))}
+              </Group>
+              <Choice
+                label="Show reminders and bills"
+                value={settings.reminderLeadDays}
+                options={REMINDER_LEAD_DAYS.map((id) => ({ id: id as number, label: `${id} days before` }))}
+                onChange={(reminderLeadDays) => updateSettings({ reminderLeadDays })}
+              />
+            </div>
+          </Panel>
+      ) : null}
 
       <div className="settings-foot">
         <Button onClick={() => void resetAll()}>

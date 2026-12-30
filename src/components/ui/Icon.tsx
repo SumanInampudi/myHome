@@ -67,6 +67,12 @@ const paths: Record<string, string> = {
   owe: "M9 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM14 10l7-7M15 3h6v6",
   pdf: "M7 3h7l5 5v13H7zM14 3v5h5M4 12h11v6H4z",
   share: "M12 3v12M7 8l5-5 5 5M5 12v8h14v-8",
+  bell: "M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5H4.5S6 13 6 9zM10 19a2 2 0 0 0 4 0",
+  help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1.4.9-1.4 1.7V14M12 17h.01",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  pulse: "M3 12h3l2-5 4 10 2-5h7",
+  switch: "M7 7h11l-3-3M17 17H6l3 3",
+  print: "M7 8V4h10v4M6 18H4v-8h16v8h-2M7 14h10v6H7z",
 };
 
 export type IconName = keyof typeof paths;

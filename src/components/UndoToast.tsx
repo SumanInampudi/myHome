@@ -7,10 +7,10 @@ import { Icon } from "./ui";
 const OFFER_MS = 10_000;
 const NOTICE_MS = 4_000;
 
-type Offer = { key: number; path: string; label: string };
+type Offer = { key: number; path: string; label: string; extra?: { label: string; onClick: () => void } };
 
 /** "Saved · Undo" for a few seconds after adding an entry. `onUndone` refreshes the page once it is gone. */
-export function useUndo(onUndone: () => void | Promise<void>): { offerUndo: (path: string, label: string) => void; undoToast: ReactNode } {
+export function useUndo(onUndone: () => void | Promise<void>): { offerUndo: (path: string, label: string, extra?: Offer["extra"]) => void; undoToast: ReactNode } {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,6 +53,11 @@ export function useUndo(onUndone: () => void | Promise<void>): { offerUndo: (pat
               <>
                 <Icon name="check" />
                 <span className="toast-text">Saved {maskAmounts(offer.label)}</span>
+                {offer.extra && !busy ? (
+                  <button type="button" className="toast-action" onClick={offer.extra.onClick}>
+                    {offer.extra.label}
+                  </button>
+                ) : null}
                 <button type="button" className="toast-action" onClick={() => void undo()} disabled={busy}>
                   {busy ? "Undoing…" : "Undo"}
                 </button>
@@ -67,9 +72,9 @@ export function useUndo(onUndone: () => void | Promise<void>): { offerUndo: (pat
       : null;
 
   return {
-    offerUndo: (path, label) => {
+    offerUndo: (path, label, extra) => {
       setNotice("");
-      setOffer({ key: Date.now(), path, label });
+      setOffer({ key: Date.now(), path, label, extra });
     },
     undoToast,
   };

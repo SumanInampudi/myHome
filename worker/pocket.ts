@@ -4,6 +4,7 @@ import { numberOf, optionalDay } from "./db";
 import { InputError } from "./errors";
 import { parseMonth, shiftMonth } from "./months";
 import { istToday } from "./reports";
+import { moveCategories, spreadMoves } from "./spread";
 import type { AppEnv, BookDb } from "./types";
 
 type DayTotal = { date: string; count: number; amountCents: number };
@@ -370,6 +371,7 @@ async function grouped(db: BookDb, sql: string, start: string, end: string): Pro
 }
 
 async function sheetBetween(db: BookDb, start: string, end: string) {
+  const movesPromise = spreadMoves(db);
   const [came, went, categories, income, funds] = await Promise.all([
     db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM revenues WHERE received_on >= ? AND received_on < ?").bind(start, end).first<{ total: number }>(),
     db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM expenses WHERE spent_on >= ? AND spent_on < ?").bind(start, end).first<{ total: number }>(),
@@ -400,15 +402,19 @@ async function sheetBetween(db: BookDb, start: string, end: string) {
       .bind(start, end)
       .all<{ name: string; kind: "buy" | "sell"; total_cents: number }>(),
   ]);
+  const moves = await movesPromise;
+  const fromMonth = start.slice(0, 7);
+  const toMonth = `${end.slice(0, 7)}`;
+  const lastMonth = end.endsWith("-01") ? shiftMonth(end.slice(0, 7), -1) : toMonth;
   const cameInCents = numberOf(came?.total);
-  const wentOutCents = numberOf(went?.total);
+  const wentOutCents = numberOf(went?.total) + moves.filter((move) => move.month >= fromMonth && move.month <= lastMonth).reduce((sum, move) => sum + move.cents, 0);
   const bought = funds.results.filter((row) => row.kind === "buy").map((row) => ({ name: row.name, totalCents: numberOf(row.total_cents) }));
   const sold = funds.results.filter((row) => row.kind === "sell").map((row) => ({ name: row.name, totalCents: numberOf(row.total_cents) }));
   return {
     cameInCents,
     wentOutCents,
     keptCents: cameInCents - wentOutCents,
-    byCategory: categories,
+    byCategory: moveCategories(categories, moves, fromMonth, lastMonth),
     byIncome: income,
     bought,
     sold,
@@ -447,6 +453,7 @@ export function registerPocket(app: Hono<AppEnv>): void {
       const start = `${year}-01-01`;
       const end = `${year + 1}-01-01`;
       const sheet = await sheetBetween(c.get("db"), start, end);
+      const moves = await spreadMoves(c.get("db"));
       const months = [];
       for (let month = 1; month <= 12; month += 1) {
         const key = `${year}-${String(month).padStart(2, "0")}`;
@@ -457,7 +464,7 @@ export function registerPocket(app: Hono<AppEnv>): void {
           c.get("db").prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM expenses WHERE spent_on >= ? AND spent_on < ?").bind(monthStart, monthEnd).first<{ total: number }>(),
         ]);
         const cameInCents = numberOf(came?.total);
-        const wentOutCents = numberOf(went?.total);
+        const wentOutCents = numberOf(went?.total) + moves.filter((move) => move.month === key).reduce((sum, move) => sum + move.cents, 0);
         months.push({ month: key, cameInCents, wentOutCents, keptCents: cameInCents - wentOutCents });
       }
       return c.json({ year, months, ...sheet });

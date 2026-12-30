@@ -1,11 +1,15 @@
 import { BankLogo } from "../bankLogos";
 import { useSettings } from "../settings";
 import { Link } from "react-router-dom";
-import { banksOf, cardsOf, dueText, owedOn, type Account } from "../accounts";
+import { banksOf, cardsOf, owedOn, type Account } from "../accounts";
 import { api } from "../api";
+import { DeskHome } from "../components/desktop/DeskHome";
+import { useDesktop } from "../components/desktop/dock";
+import { PageHelp } from "../components/help/PageHelp";
+import { SinceOpened } from "../components/SinceOpened";
+import { TodayList } from "../components/TodayList";
 import { CountMoney } from "../components/CountMoney";
-import { Banner, Boot, Button, Icon, useTitle } from "../components/ui";
-import { expiryText, useDocumentAlerts } from "../documentAlerts";
+import { Banner, Boot, Button, useTitle } from "../components/ui";
 import { money } from "../format";
 import { useLoad } from "../useLoad";
 
@@ -28,8 +32,8 @@ const BANK_TONES = ["in", "bank-b", "bank-c"];
 
 export function Dashboard() {
   const { data, error, loading, reload } = useLoad(() => api<OverviewData>("/api/overview"));
-  const documentAlerts = useDocumentAlerts();
   const { cardReminderDays } = useSettings();
+  const desktop = useDesktop();
   useTitle("Overview · My Pocket");
 
   if (loading) return <Boot inline label="Loading…" />;
@@ -54,40 +58,20 @@ export function Dashboard() {
   const cashInHand = bankHeld + cashHeld;
   const cards = cardsOf(data.accounts ?? []);
   const cardCents = cards.reduce((sum, card) => sum + owedOn(card), 0);
-  const cardsDue = cards
-    .filter((card) => card.card?.cycle && card.card.cycle.dueCents > 0 && card.card.cycle.daysLeft <= cardReminderDays)
-    .sort((a, b) => a.card!.cycle!.daysLeft - b.card!.cycle!.daysLeft);
   const scaleMax = Math.max(cashInHand, oweCents + cardCents, 1);
   const netCents = bankCents + cashCents;
   const afterSettleCents = netCents - oweCents - cardCents;
+
+  if (desktop) return <DeskHome data={data} />;
 
   return (
     <div className="page overview-page">
       <header className="page-head">
         <h1>Overview</h1>
+        <PageHelp />
       </header>
-
-      {cardsDue.length > 0 ? (
-        <section className="doc-reminders card-reminders" aria-label="Credit card payments due">
-          <header>
-            <h2>
-              <Icon name="card" /> Card payments
-            </h2>
-          </header>
-          <ul>
-            {cardsDue.map((card) => (
-              <li key={card.id}>
-                <Link to={`/books/cash?account=${encodeURIComponent(card.id)}`}>
-                  <span>
-                    {card.name} · {money(card.card!.cycle!.dueCents)}
-                  </span>
-                  <b className={card.card!.cycle!.daysLeft <= 1 ? "expired" : undefined}>{dueText(card.card!.cycle!.daysLeft)}</b>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <SinceOpened />
+      <TodayList cards={cards} cardReminderDays={cardReminderDays} />
 
       <section className={netCents < 0 ? "worth-card down" : "worth-card"} aria-label="Financial overview">
         <div className="worth-hero">
@@ -165,28 +149,6 @@ export function Dashboard() {
         </Link>
       </section>
 
-      {documentAlerts.count > 0 ? (
-        <section className="doc-reminders" aria-label="Documents expiring soon">
-          <header>
-            <h2>
-              <Icon name="document" /> Documents
-            </h2>
-            <Link className="text-btn" to="/books/documents">
-              {documentAlerts.count === 1 ? "1 expiring soon" : `${documentAlerts.count} expiring soon`}
-            </Link>
-          </header>
-          <ul>
-            {documentAlerts.items.slice(0, 3).map((item) => (
-              <li key={item.id}>
-                <Link to={`/books/documents?focus=${item.id}`}>
-                  <span>{item.title}</span>
-                  <b className={item.daysLeft < 0 ? "expired" : undefined}>{expiryText(item.daysLeft)}</b>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
     </div>
   );
 }

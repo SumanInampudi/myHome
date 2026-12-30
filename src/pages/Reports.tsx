@@ -4,12 +4,16 @@ import { api } from "../api";
 import { getSettings } from "../settings";
 import { DayTransactions } from "../components/reports/DayTransactions";
 import { ExpenseReports } from "../components/reports/ExpenseReports";
+import { MonthSheet } from "../components/reports/MonthSheet";
 import { PeriodPicker, periodBounds, type PeriodId } from "../components/reports/PeriodPicker";
 import { RevenueReports } from "../components/reports/RevenueReports";
+import { PageHelp } from "../components/help/PageHelp";
 import { buildTrend, chooseTrendGrain, trendTitle } from "../components/reports/reportMath";
 import { EmptyLeaf } from "../components/EmptyLeaf";
 import { Banner, Boot, Button, Icon, PageHeader, useTitle } from "../components/ui";
 import { money, monthStartISO, todayISO } from "../format";
+import { isSpread, spreadOfEntry } from "../spread";
+import type { Expense } from "../types";
 import { useLoad } from "../useLoad";
 
 type DayTotals = { out: { date: string; amountCents: number }[]; in: { date: string; amountCents: number }[] };
@@ -64,15 +68,36 @@ export function Reports() {
     const suffix = text ? `?${text}` : "";
     return api<DayTotals>(`/api/day-totals${suffix}`);
   }, `${range.from ?? ""}-${range.to ?? ""}`);
+  const expenses = useLoad(() => api<{ entries: Expense[] }>("/api/expenses?lite=1"), "reports-expenses");
   useTitle("Reports · My Pocket");
 
-  const outDated = totals.data?.out ?? [];
+  const paidOut = totals.data?.out ?? [];
   const inDated = totals.data?.in ?? [];
 
   const grain = useMemo(
-    () => chooseTrendGrain(period, [...outDated, ...inDated].map((row) => row.date), range.from, range.to),
-    [period, outDated, inDated, range.from, range.to],
+    () => chooseTrendGrain(period, [...paidOut, ...inDated].map((row) => row.date), range.from, range.to),
+    [period, paidOut, inDated, range.from, range.to],
   );
+
+  const outDated = useMemo(() => {
+    if (grain === "day") return paidOut;
+    const rows = new Map<string, number>();
+    for (const entry of expenses.data?.entries ?? []) {
+      if (!isSpread(entry)) {
+        if (range.from && entry.spentOn < range.from) continue;
+        if (range.to && entry.spentOn > range.to) continue;
+        rows.set(entry.spentOn, (rows.get(entry.spentOn) ?? 0) + entry.amountCents);
+        continue;
+      }
+      for (const share of spreadOfEntry(entry).shares) {
+        const day = share.month === entry.spentOn.slice(0, 7) ? entry.spentOn : `${share.month}-01`;
+        if (range.from && day < range.from) continue;
+        if (range.to && day > range.to) continue;
+        rows.set(day, (rows.get(day) ?? 0) + share.cents);
+      }
+    }
+    return [...rows.entries()].map(([date, amountCents]) => ({ date, amountCents }));
+  }, [grain, paidOut, expenses.data, range.from, range.to]);
 
   const chart = useMemo(() => {
     const outTrend = buildTrend(outDated, grain, range.from, range.to);
@@ -92,11 +117,12 @@ export function Reports() {
 
   const peak = Math.max(...chart.flatMap((row) => [row.revenueCents, row.expensesCents]), 1);
   const copy = trendTitle(grain);
-  const loading = totals.loading && !totals.data;
-  const error = totals.error;
+  const loading = (totals.loading && !totals.data) || (grain !== "day" && expenses.loading && !expenses.data);
+  const error = totals.error || (grain !== "day" ? expenses.error : "");
 
   function reload() {
     void totals.reload();
+    void expenses.reload();
   }
 
   return (
@@ -105,9 +131,12 @@ export function Reports() {
         title="Reports"
         lede={MENU_LEDE[menu]}
         action={
-          <Link className="title-chip" to="/books/statement" title="Monthly and yearly statement">
-            <Icon name="pdf" /> Statement
-          </Link>
+          <span className="form-actions">
+            <PageHelp />
+            <Link className="title-chip" to="/books/statement" title="Monthly and yearly statement">
+              <Icon name="pdf" /> Statement
+            </Link>
+          </span>
         }
       />
 
@@ -200,6 +229,7 @@ export function Reports() {
               )}
             </section>
           ) : null}
+          <MonthSheet />
         </>
       )}
     </div>

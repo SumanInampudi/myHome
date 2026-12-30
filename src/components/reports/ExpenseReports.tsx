@@ -8,17 +8,35 @@ import type { Expense } from "../../types";
 import { Banner, Boot, Button, Icon } from "../ui";
 import { CategoryLabel, PaymentLabel } from "../NamedLabel";
 import { useLoad } from "../../useLoad";
+import { isSpread, spreadOfEntry } from "../../spread";
 import { MoneyTrend } from "./MoneyTrend";
 import { periodBounds, type PeriodId } from "./PeriodPicker";
 import { buildTrend, buildTrendSeries, chooseTrendGrain, groupSums, inclusiveDays, previousPeriodBounds, trendBucket, weekdayTotals } from "./reportMath";
-
-function booksQuery(from?: string, to?: string): string {
-  const query = new URLSearchParams({ lite: "1" });
-  if (from) query.set("from", from);
-  if (to) query.set("to", to);
-  return `?${query}`;
-}
+import { EnteredBy } from "./EnteredBy";
 import { SpendLine } from "./SpendLine";
+
+type Covered = Expense & { spentOn: string; amountCents: number };
+
+function inRange(day: string, from?: string, to?: string): boolean {
+  if (from && day < from) return false;
+  if (to && day > to) return false;
+  return true;
+}
+
+function coveredOf(entries: Expense[], from?: string, to?: string): Covered[] {
+  const rows: Covered[] = [];
+  for (const entry of entries) {
+    if (!isSpread(entry)) {
+      if (inRange(entry.spentOn, from, to)) rows.push(entry);
+      continue;
+    }
+    for (const share of spreadOfEntry(entry).shares) {
+      const day = share.month === entry.spentOn.slice(0, 7) ? entry.spentOn : `${share.month}-01`;
+      if (inRange(day, from, to)) rows.push({ ...entry, spentOn: day, amountCents: share.cents });
+    }
+  }
+  return rows;
+}
 
 type ExpensePage = { entries: Expense[] };
 
@@ -69,7 +87,7 @@ function Lines({ lines }: { lines: Expense[] }) {
     <>
       <ul className="exp-lines">
         {shown.map((entry) => (
-          <li key={entry.id}>
+          <li key={`${entry.id}-${entry.spentOn}`}>
             <time dateTime={entry.spentOn}>{formatDateShort(entry.spentOn)}</time>
             <span>{entry.note.trim() || entry.paymentMethodName || "—"}</span>
             <b className="amount-out">{money(entry.amountCents)}</b>
@@ -91,11 +109,7 @@ function Lines({ lines }: { lines: Expense[] }) {
 export function ExpenseReports({ period, from, to }: { period: PeriodId; from: string; to: string }) {
   const range = useMemo(() => periodBounds(period, from, to), [period, from, to]);
   const previous = useMemo(() => previousPeriodBounds(period, range.from, range.to), [period, range.from, range.to]);
-  const loadFrom = previous?.from ?? range.from;
-  const { data, error, loading, reload } = useLoad(
-    () => api<ExpensePage>(`/api/expenses${booksQuery(loadFrom, range.to)}`),
-    `${loadFrom ?? ""}-${range.to ?? ""}`,
-  );
+  const { data, error, loading, reload } = useLoad(() => api<ExpensePage>("/api/expenses?lite=1"), "all");
   const [payment, setPayment] = useState<string | null>(null);
   const [openType, setOpenType] = useState<string | null>(null);
   const [showAllTypes, setShowAllTypes] = useState(false);
@@ -108,7 +122,7 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
 
   const entries = data?.entries ?? [];
 
-  const filtered = useMemo(
+  const paid = useMemo(
     () =>
       entries.filter((entry) => {
         if (range.from && entry.spentOn < range.from) return false;
@@ -118,12 +132,16 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
     [entries, range.from, range.to, payment],
   );
 
+  const filtered = useMemo(
+    () => coveredOf(entries, range.from, range.to).filter((entry) => !payment || paymentKey(entry) === payment),
+    [entries, range.from, range.to, payment],
+  );
+
   const before = useMemo(() => {
     if (!previous) return null;
     const byType = new Map<string, number>();
     let total = 0;
-    for (const entry of entries) {
-      if (entry.spentOn < previous.from || entry.spentOn > previous.to) continue;
+    for (const entry of coveredOf(entries, previous.from, previous.to)) {
       if (payment && paymentKey(entry) !== payment) continue;
       total += entry.amountCents;
       byType.set(entry.categoryName, (byType.get(entry.categoryName) ?? 0) + entry.amountCents);
@@ -147,7 +165,7 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
 
   const byPayment = useMemo(() => {
     const map = new Map<string, { label: string; totalCents: number }>();
-    for (const entry of filtered) {
+    for (const entry of paid) {
       const key = paymentKey(entry);
       const current = map.get(key) ?? { label: entry.paymentMethodName || "Not set", totalCents: 0 };
       current.totalCents += entry.amountCents;
@@ -155,15 +173,15 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
     }
     const keys = new Map([...map.entries()].map(([key, value]) => [value.label, key]));
     return groupSums([...map.values()].map((row) => ({ name: row.label, totalCents: row.totalCents }))).map((row) => ({ ...row, key: keys.get(row.name) ?? null }));
-  }, [filtered]);
+  }, [paid]);
 
   const grain = useMemo(() => chooseTrendGrain(period, dated.map((row) => row.date), range.from, range.to), [period, dated, range.from, range.to]);
   const trend = useMemo(() => buildTrend(dated, grain, range.from, range.to), [dated, grain, range.from, range.to]);
   const lineRows = useMemo(() => buildTrendSeries(dated, grain, range.from, range.to), [dated, grain, range.from, range.to]);
-  const byWeekday = useMemo(() => weekdayTotals(dated), [dated]);
+  const byWeekday = useMemo(() => weekdayTotals(paid.map((entry) => ({ date: entry.spentOn, amountCents: entry.amountCents }))), [paid]);
   const weekdayPeak = Math.max(...byWeekday.map((row) => row.totalCents), 1);
   const newest = (a: Expense, b: Expense) => b.spentOn.localeCompare(a.spentOn) || b.amountCents - a.amountCents;
-  const largest = useMemo(() => [...filtered].sort((a, b) => b.amountCents - a.amountCents || b.spentOn.localeCompare(a.spentOn)).slice(0, 5), [filtered]);
+  const largest = useMemo(() => [...paid].sort((a, b) => b.amountCents - a.amountCents || b.spentOn.localeCompare(a.spentOn)).slice(0, 5), [paid]);
   const chartLines = useMemo(() => (chartKey ? filtered.filter((entry) => trendBucket(entry.spentOn, grain) === chartKey).sort(newest) : []), [chartKey, filtered, grain]);
 
   const visibleTypes = showAllTypes || byType.length <= TOP_TYPES + 1 ? byType : byType.slice(0, TOP_TYPES);
@@ -215,7 +233,7 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
             ) : null}
           </section>
 
-          {filtered.length === 0 ? (
+          {filtered.length === 0 && paid.length === 0 ? (
             <p className="empty">{payment ? "Nothing paid this way in this period. Clear the payment filter or widen the period." : "No expenses in this period. Try a wider period."}</p>
           ) : (
             <>
@@ -337,6 +355,7 @@ export function ExpenseReports({ period, from, to }: { period: PeriodId; from: s
                   ))}
                 </div>
               </details>
+              <EnteredBy lines={paid} />
             </>
           )}
         </>

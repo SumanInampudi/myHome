@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AccountSelect, banksOf, lastBank, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
@@ -27,6 +28,7 @@ type Fund = { id: string; name: string; investedCents: number; entries: FundEntr
 type FundPage = { openingOn: string | null; investedCents: number; funds: Fund[] };
 
 export function Funds() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data, error, loading, reload } = useLoad(() => api<FundPage>("/api/funds"));
   const accountsLoad = useLoad(() => api<AccountList>("/api/accounts"));
   const accounts = accountsLoad.data?.accounts ?? [];
@@ -81,6 +83,30 @@ export function Funds() {
         .catch(() => {});
     }
   }
+
+  useEffect(() => {
+    if (!data) return;
+    const focus = searchParams.get("focus");
+    if (searchParams.get("new") === "1") {
+      setSearchParams((params) => {
+        params.delete("new");
+        return params;
+      }, { replace: true });
+      beginBuy();
+      return;
+    }
+    if (!focus) return;
+    setSearchParams((params) => {
+      params.delete("focus");
+      return params;
+    }, { replace: true });
+    const fund = data.funds.find((item) => item.id === focus || item.entries.some((entry) => entry.id === focus));
+    if (!fund) return;
+    setFundId(fund.id);
+    const entry = fund.entries.find((item) => item.id === focus);
+    if (entry) setEntryId(entry.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open once when asked
+  }, [data, searchParams]);
 
   function beginBuy(fund?: Fund) {
     resetForm();

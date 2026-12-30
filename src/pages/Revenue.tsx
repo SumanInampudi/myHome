@@ -1,6 +1,6 @@
 import { BankPick } from "../bankLogos";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { banksOf, CARD_METHOD, cardsOf, CASH_ACCOUNT, isCashMethod, lastBank, lastCard, rememberBank, rememberCard, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
@@ -25,6 +25,7 @@ const NEW_COMPONENT = "__new";
 
 export function Revenue() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data, error, loading, reload } = useLoad(() => api<RevenuePage>("/api/revenues"));
   const { data: accountList } = useLoad(() => api<AccountList>("/api/accounts"));
   const banks = banksOf(accountList?.accounts ?? []);
@@ -166,6 +167,16 @@ export function Revenue() {
       setCreatingComponent(false);
     }
   }
+
+  useEffect(() => {
+    if (!data || searchParams.get("new") !== "1") return;
+    setSearchParams((params) => {
+      params.delete("new");
+      return params;
+    }, { replace: true });
+    beginAdd();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open once when asked
+  }, [data, searchParams]);
 
   function beginAdd(day = selectedDay ?? todayISO()) {
     resetForm();

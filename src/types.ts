@@ -48,6 +48,8 @@ export type Expense = {
   accountName: string;
   locked: boolean;
   log: LedgerLog[];
+  spreadMonths?: number;
+  spreadFrom?: string | null;
 };
 
 export type Investment = {

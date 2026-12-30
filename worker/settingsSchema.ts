@@ -23,6 +23,12 @@ export const TEXT_SIZES = ["small", "normal", "large", "xlarge"] as const;
 export const REPORT_PERIODS = ["week", "month", "year", "all"] as const;
 export const REMINDER_DAYS = [7, 14, 30, 60, 90] as const;
 export const CARD_REMINDER_DAYS = [3, 5, 7, 10, 14] as const;
+export const REMINDER_LEAD_DAYS = [1, 3, 7, 14, 30] as const;
+export const SUMMARY_EVERY = ["daily", "weekly", "off"] as const;
+export const SUMMARY_HOURS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] as const;
+export const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+export const OPTIONAL_ALERTS = ["bill", "document", "review", "unlocked", "card"] as const;
+export type OptionalAlert = (typeof OPTIONAL_ALERTS)[number];
 
 export type Settings = {
   paymentMethodId: string;
@@ -40,6 +46,16 @@ export type Settings = {
   reportPeriod: (typeof REPORT_PERIODS)[number];
   reminderDays: number;
   cardReminderDays: number;
+  reminderLeadDays: number;
+  hiddenAlerts: OptionalAlert[];
+  summaryEvery: (typeof SUMMARY_EVERY)[number];
+  summaryHour: number;
+  summaryWeekday: number;
+  notifyReview: boolean;
+  notifyReminder: boolean;
+  notifyTransactions: boolean;
+  notifyEdits: boolean;
+  notifySignIns: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -58,6 +74,16 @@ export const DEFAULT_SETTINGS: Settings = {
   reportPeriod: "week",
   reminderDays: 30,
   cardReminderDays: 7,
+  reminderLeadDays: 7,
+  hiddenAlerts: [],
+  summaryEvery: "daily",
+  summaryHour: 9,
+  summaryWeekday: 1,
+  notifyReview: true,
+  notifyReminder: true,
+  notifyTransactions: true,
+  notifyEdits: true,
+  notifySignIns: false,
 };
 
 const PAGES = new Set<string>(START_PAGES.map((page) => page.to));
@@ -106,7 +132,29 @@ export function cleanSettings(raw: unknown): Settings {
     reportPeriod: oneOf(REPORT_PERIODS, input.reportPeriod, d.reportPeriod),
     reminderDays: oneOf<number>(REMINDER_DAYS, input.reminderDays, d.reminderDays),
     cardReminderDays: oneOf<number>(CARD_REMINDER_DAYS, input.cardReminderDays, d.cardReminderDays),
+    reminderLeadDays: oneOf<number>(REMINDER_LEAD_DAYS, input.reminderLeadDays, d.reminderLeadDays),
+    hiddenAlerts: Array.isArray(input.hiddenAlerts) ? [...new Set(input.hiddenAlerts.filter((kind): kind is OptionalAlert => OPTIONAL_ALERTS.includes(kind as OptionalAlert)))] : d.hiddenAlerts,
+    summaryEvery: oneOf(SUMMARY_EVERY, input.summaryEvery, d.summaryEvery),
+    summaryHour: oneOf<number>(SUMMARY_HOURS, Number(input.summaryHour), d.summaryHour),
+    summaryWeekday: oneOf<number>(WEEKDAYS, Number(input.summaryWeekday), d.summaryWeekday),
+    notifyReview: flag(input.notifyReview, d.notifyReview),
+    notifyReminder: flag(input.notifyReminder, d.notifyReminder),
+    notifyTransactions: flag(input.notifyTransactions, d.notifyTransactions),
+    notifyEdits: flag(input.notifyEdits, d.notifyEdits),
+    notifySignIns: flag(input.notifySignIns, d.notifySignIns),
   };
+}
+
+export function optionalAlerts(values: string[]): OptionalAlert[] {
+  return [...new Set(values.filter((kind): kind is OptionalAlert => OPTIONAL_ALERTS.includes(kind as OptionalAlert)))];
+}
+
+/** Whether this person's reminder summary is due at the given moment, in India time. */
+export function summaryDue(settings: Pick<Settings, "summaryEvery" | "summaryHour" | "summaryWeekday">, at: number): boolean {
+  if (settings.summaryEvery === "off") return false;
+  const ist = new Date(at + 330 * 60_000);
+  if (ist.getUTCHours() !== settings.summaryHour) return false;
+  return settings.summaryEvery === "daily" || ist.getUTCDay() === settings.summaryWeekday;
 }
 
 export function parseSettings(stored: string | null | undefined): Settings {

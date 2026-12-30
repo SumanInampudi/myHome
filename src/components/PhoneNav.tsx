@@ -6,6 +6,8 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useDocumentAlerts } from "../documentAlerts";
+import { useReminders } from "../reminders";
+import { askDiscard, hasUnsaved } from "../unsaved";
 import { Icon } from "./ui";
 import type { IconName } from "./ui/Icon";
 
@@ -57,6 +59,9 @@ const menuGroups: { label: string; links: { to: string; label: string; icon: Ico
     label: "Account",
     links: [
       { to: "/books/revenue-components", label: "Income types", icon: "tag" },
+      { to: "/books/reminders", label: "Reminders", icon: "bell" },
+      { to: "/books/logins", label: "Signed-in devices", icon: "person" },
+      { to: "/books/help", label: "Help", icon: "help" },
       { to: "/books/settings", label: "Settings", icon: "settings" },
     ],
   },
@@ -71,6 +76,7 @@ export function PhoneNav() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [flaggedExpenses, setFlaggedExpenses] = useState(0);
   const documentAlerts = useDocumentAlerts();
+  const reminderCount = useReminders().data?.count ?? 0;
   const chosen = useSettings().tabs;
   const tabs = chosen.map((to) => TAB_CHOICES.find((tab) => tab.to === to)).filter((tab): tab is Tab => Boolean(tab));
   const moved = TAB_CHOICES.filter(
@@ -107,6 +113,7 @@ export function PhoneNav() {
   }, []);
 
   async function signOut() {
+    if (hasUnsaved() && !(await askDiscard())) return;
     await logout();
     navigate("/");
   }
@@ -139,6 +146,11 @@ export function PhoneNav() {
                       {link.to === "/books/documents" && documentAlerts.count > 0 ? (
                         <b className="menu-count" aria-label={`${documentAlerts.count} expiring soon`}>
                           {documentAlerts.count}
+                        </b>
+                      ) : null}
+                      {link.to === "/books/reminders" && reminderCount > 0 ? (
+                        <b className="menu-count" aria-label={`${reminderCount} reminders`}>
+                          {reminderCount}
                         </b>
                       ) : null}
                     </NavLink>

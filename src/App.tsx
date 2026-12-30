@@ -26,6 +26,9 @@ const Settlement = lazy(() => import("./pages/Settlement").then((module) => ({ d
 const Search = lazy(() => import("./pages/Search").then((module) => ({ default: module.Search })));
 const Funds = lazy(() => import("./pages/Funds").then((module) => ({ default: module.Funds })));
 const Statement = lazy(() => import("./pages/Statement").then((module) => ({ default: module.Statement })));
+const Help = lazy(() => import("./pages/Help").then((module) => ({ default: module.Help })));
+const Reminders = lazy(() => import("./pages/Reminders").then((module) => ({ default: module.Reminders })));
+const Logins = lazy(() => import("./pages/Logins").then((module) => ({ default: module.Logins })));
 
 export function App() {
   return (
@@ -46,7 +49,10 @@ export function App() {
           <Route path="/books/reports" element={<Reports />} />
           <Route path="/books/statement" element={<Statement />} />
           <Route path="/books/settings" element={<Settings />} />
-          <Route path="/books/password" element={<Navigate to="/books/settings" replace />} />
+          <Route path="/books/help" element={<Help />} />
+          <Route path="/books/reminders" element={<Reminders />} />
+          <Route path="/books/logins" element={<Logins />} />
+          <Route path="/books/password" element={<Navigate to="/books/settings#account" replace />} />
           <Route path="/books/receipts" element={<Receipts />} />
           <Route path="/books/review" element={<ReviewDeck />} />
           <Route path="/books/bills" element={<Bills />} />
