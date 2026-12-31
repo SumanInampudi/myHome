@@ -212,7 +212,7 @@ export function Workspace({ refresh, children }: { refresh: number; children: Re
             </div>
           ))}
         </nav>
-        <main className="app-main desk-main" key={refresh} ref={main}>
+        <main className="app-main desk-main" ref={main}>
           <DockContext.Provider value={dock}>{children}</DockContext.Provider>
         </main>
         <aside className="desk-dock print-hide" aria-label="Details" ref={setDock} />

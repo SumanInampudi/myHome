@@ -18,7 +18,10 @@ import { ReviewThread } from "../components/ledger/ReviewThread";
 import { SiteCalendar } from "../components/ledger/SiteCalendar";
 import { SpreadField } from "../components/ledger/SpreadField";
 import { CategoryBadge, CategoryLabel } from "../components/NamedLabel";
+import { ListFind } from "../components/ListFind";
 import { DetailList } from "../components/PeekList";
+import { SwipeHint } from "../components/SwipeHint";
+import { SwipeRow } from "../components/SwipeRow";
 import { useUndo } from "../components/UndoToast";
 import { BottomSheet, Icon, IndianDateInput, RupeeInput, useTitle } from "../components/ui";
 import { SheetActions } from "../components/ui/SheetActions";
@@ -27,6 +30,8 @@ import { deleteReceipt, isImageReceipt, MAX_RECEIPTS, pickReceipts, RECEIPT_ACCE
 import { isSpread, NO_SPREAD, spreadBody, spreadDraftOf, spreadLeft, spreadOfEntry, spreadRange, spreadTag, type SpreadDraft } from "../spread";
 import type { Expense, NamedOption, Receipt } from "../types";
 import { closeForm, useFormGuard, useUnsaved } from "../unsaved";
+import { matchesFind } from "../listFind";
+import { swipeBtn } from "../listSwipe";
 import { useLoad } from "../useLoad";
 
 type ExpensePage = { entries: Expense[]; categories: NamedOption[]; paymentMethods: NamedOption[]; closedMonths: string[] };
@@ -494,6 +499,7 @@ export function Expenses() {
   const [sheetSpread, setSheetSpread] = useState<SpreadDraft>(NO_SPREAD);
   const [quickDay, setQuickDay] = useState<string | null>(null);
   const [linesOpen, setLinesOpen] = useState(settings.linesOpen);
+  const [find, setFind] = useState("");
   const receiptPick = useRef<HTMLInputElement>(null);
   const receiptTarget = useRef<Expense | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -542,6 +548,14 @@ export function Expenses() {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [entries, spentOn],
   );
+  const shownLines = useMemo(() => {
+    if (!find.trim()) return dayLines;
+    return entries
+      .filter((entry) =>
+        matchesFind(find, [entry.categoryName, entry.note, entry.paymentMethodName, entry.accountName, entry.enteredByName, entry.spentOn, moneyPlain(entry.amountCents)]),
+      )
+      .sort((a, b) => b.spentOn.localeCompare(a.spentOn) || b.createdAt.localeCompare(a.createdAt));
+  }, [dayLines, entries, find]);
   const dayTotal = dayLines.reduce((sum, entry) => sum + entry.amountCents, 0);
   const allTotal = entries.reduce((sum, entry) => sum + entry.amountCents, 0);
   const reviewCount = entries.filter((entry) => entry.needsReview).length;
@@ -668,6 +682,20 @@ export function Expenses() {
     }
     setEditDirect(false);
     setSheetMode(null);
+  }
+
+  function openReview(entry: Expense) {
+    setDetailId(entry.id);
+    setDetailPanel("review");
+    setDetailError("");
+    setEditDirect(false);
+    setSheetMode(null);
+  }
+
+  function attachFromList(entry: Expense) {
+    if (entry.locked) return;
+    receiptTarget.current = entry;
+    receiptPick.current?.click();
   }
 
   function openFirstFlagged() {
@@ -1102,6 +1130,9 @@ export function Expenses() {
         }}
       />
       {error ? <p className="site-alert">{maskAmounts(error)}</p> : null}
+      {entries.length > 0 ? (
+        <ListFind value={find} onChange={setFind} placeholder="Find type, note, or amount" label="Find expenses" />
+      ) : null}
       <div className="site-daybar">
         <button type="button" className="site-cal-nav" aria-label="Previous day" onClick={() => selectDay(shiftISODate(spentOn, -1))}>
           <Icon name="prev" />
@@ -1221,7 +1252,14 @@ export function Expenses() {
             {dayFlagged.length === 1 ? "1 needs review" : `${dayFlagged.length} need review`}
           </button>
         ) : null}
-        {isToday ? (
+        {find.trim() ? (
+          <div className="site-lines-head">
+            <h2>
+              Matches
+              {shownLines.length > 0 ? ` · ${shownLines.length}` : ""}
+            </h2>
+          </div>
+        ) : isToday ? (
           <button type="button" className="site-total-toggle" aria-expanded={linesOpen} onClick={() => setLinesOpen((open) => !open)}>
             <span>
               Today's lines
@@ -1242,9 +1280,10 @@ export function Expenses() {
             </button>
           </div>
         )}
-        {!isToday || linesOpen ? (
+        {find.trim() || !isToday || linesOpen ? (
         <ul>
-          {!isToday ? (
+          {!find.trim() && !desktop ? <li className="site-swipe-hint"><SwipeHint /></li> : null}
+          {!find.trim() && !isToday ? (
             <li className="site-total-row">
               <span>Total</span>
               <b data-site-total>
@@ -1252,12 +1291,12 @@ export function Expenses() {
               </b>
             </li>
           ) : null}
-          {dayLines.length === 0 ? (
+          {shownLines.length === 0 ? (
             <li className="site-empty-line">
-              <EmptyLeaf>{isToday ? "Nothing yet today." : "Nothing on this date."}</EmptyLeaf>
+              <EmptyLeaf>{find.trim() ? "Nothing matches that find." : isToday ? "Nothing yet today." : "Nothing on this date."}</EmptyLeaf>
             </li>
           ) : null}
-          {dayLines.map((entry) => {
+          {shownLines.map((entry) => {
             const payIcon = paymentIcon(entry.paymentMethodName);
             const thumb = entry.receipts.find(isImageReceipt);
             return (
@@ -1266,6 +1305,20 @@ export function Expenses() {
                 id={`entry-${entry.id}`}
                 className={[flashId === entry.id ? "flash slide-in" : "", entry.needsReview ? "flagged" : ""].filter(Boolean).join(" ") || undefined}
               >
+                <SwipeRow
+                  id={`expense-${entry.id}`}
+                  enabled={!desktop}
+                  start={[
+                    swipeBtn("flag", entry.needsReview ? "Review" : "Flag", "flag", "flag", () => openReview(entry)),
+                    entry.receipts.length
+                      ? swipeBtn("receipt", "Receipt", "paperclip", "receipt", () => setReceiptViewId(entry.id))
+                      : swipeBtn("attach", "Receipt", "paperclip", "attach", () => attachFromList(entry), { disabled: entry.locked }),
+                  ]}
+                  end={[
+                    ...(entry.locked ? [] : [swipeBtn("lock", "Lock", "lock", "lock", () => void lockExpense(entry))]),
+                    ...(entry.locked ? [] : [swipeBtn("edit", "Edit", "pencil", "edit", () => beginEdit(entry))]),
+                  ]}
+                >
                 <div className="site-line">
                   <span>
                     <span className="site-line-head">
@@ -1337,7 +1390,7 @@ export function Expenses() {
                       onClick={() => openLine(entry)}
                     >
                       <small className="site-line-meta">
-                        {[isSpread(entry) ? spreadTag(entry) : "", entry.note
+                        {[find.trim() ? formatDateShort(entry.spentOn) : "", isSpread(entry) ? spreadTag(entry) : "", entry.note
                           ? !payIcon && entry.paymentMethodName
                             ? `${entry.paymentMethodName} · ${entry.note}`
                             : entry.note
@@ -1362,6 +1415,7 @@ export function Expenses() {
                     </button>
                   </span>
                 </div>
+                </SwipeRow>
               </li>
             );
           })}

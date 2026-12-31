@@ -4,12 +4,15 @@ import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { confirmClosedMonth } from "../closedMonth";
+import { ListFind } from "../components/ListFind";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
 import { CategoryLabel } from "../components/NamedLabel";
 import { categoryIcon } from "../categoryIcon";
 import { entryHref } from "../entryLinks";
-import { addMonths, formatDateLong, formatMonthLong, money, paiseToInput, todayISO } from "../format";
+import { addMonths, formatDateLong, formatMonthLong, money, moneyPlain, paiseToInput, todayISO } from "../format";
+import { matchesFind } from "../listFind";
+import { swipeBtn } from "../listSwipe";
 import type { Bill, BillStatus } from "../types";
 import { useLoad } from "../useLoad";
 
@@ -42,9 +45,11 @@ export function Bills() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [find, setFind] = useState("");
   useTitle("Bills · My Pocket");
 
   const bills = [...(data?.bills ?? [])].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.dueOn.localeCompare(b.dueOn));
+  const shownBills = bills.filter((bill) => matchesFind(find, [bill.name, bill.vendor, bill.categoryName, bill.dueOn, statusText[bill.status], moneyPlain(bill.amountCents)]));
   const dueTotal = bills.filter((bill) => bill.status !== "paid" && bill.status !== "paused").reduce((sum, bill) => sum + bill.amountCents, 0);
   const paidTotal = bills.filter((bill) => bill.payment).reduce((sum, bill) => sum + (bill.payment?.amountCents ?? 0), 0);
 
@@ -230,15 +235,23 @@ export function Bills() {
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
       {loading && !data ? <Skeleton label="Loading bills…" /> : null}
       {data && bills.length === 0 && !adding ? <p className="empty">No bills yet. Add rent, power, internet, or anything that repeats each month.</p> : null}
-      {bills.length > 0 ? (
-        <PeekList>
-          {bills.map((bill) => (
+      {bills.length > 0 ? <ListFind value={find} onChange={setFind} placeholder="Find bill, vendor, or type" label="Find bills" /> : null}
+      {bills.length > 0 && shownBills.length === 0 ? <p className="empty">Nothing matches that find.</p> : null}
+      {shownBills.length > 0 ? (
+        <PeekList swipe>
+          {shownBills.map((bill) => (
             <PeekRow
               key={bill.id}
               title={bill.name}
               meta={statusText[bill.status]}
               value={money(bill.payment?.amountCents ?? bill.amountCents)}
               onOpen={() => setDetailId(bill.id)}
+              swipeId={`bill-${bill.id}`}
+              swipeStart={!bill.payment && bill.active ? [swipeBtn("pay", "Paid", "check", "pay", () => beginPay(bill))] : []}
+              swipeEnd={[
+                swipeBtn("pause", bill.active ? "Pause" : "Resume", bill.active ? "pause" : "play", "pause", () => void setActive(bill, !bill.active)),
+                swipeBtn("edit", "Edit", "pencil", "edit", () => beginEdit(bill)),
+              ]}
             />
           ))}
         </PeekList>

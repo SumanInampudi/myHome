@@ -11,9 +11,15 @@ import { EntryMenu, NoteName } from "../components/ledger/EntryMenu";
 import { LockControl } from "../components/ledger/RowActions";
 import { ReviewThread } from "../components/ledger/ReviewThread";
 import { EmptyLeaf } from "../components/EmptyLeaf";
+import { useDesktop } from "../components/desktop/dock";
+import { ListFind } from "../components/ListFind";
+import { SwipeHint } from "../components/SwipeHint";
+import { SwipeRow } from "../components/SwipeRow";
 import { Banner, BottomSheet, Button, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
 import { useUndo } from "../components/UndoToast";
-import { moneyPlain, formatDateLong, money, paiseToInput, todayISO } from "../format";
+import { moneyPlain, formatDateLong, formatDateShort, money, paiseToInput, todayISO } from "../format";
+import { matchesFind } from "../listFind";
+import { swipeBtn } from "../listSwipe";
 import type { NamedOption, Revenue as RevenueEntry } from "../types";
 import { useFocusEntry } from "../useFocusEntry";
 import { useLoad } from "../useLoad";
@@ -47,6 +53,8 @@ export function Revenue() {
   const [reviewOpen, setReviewOpen] = useState<string | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [find, setFind] = useState("");
+  const desktop = useDesktop();
   const [savedCue, setSavedCue] = useState(false);
   const { offerUndo, undoToast } = useUndo(reload);
   const [lockPopId, setLockPopId] = useState<string | null>(null);
@@ -100,6 +108,16 @@ export function Revenue() {
     () => (selectedDay ? entries.filter((entry) => entry.receivedOn === selectedDay) : []),
     [entries, selectedDay],
   );
+  const foundRevenue = useMemo(
+    () =>
+      entries
+        .filter((entry) =>
+          matchesFind(find, [entry.componentName, entry.note, entry.paymentMethodName, entry.accountName, entry.enteredByName, entry.receivedOn, moneyPlain(entry.amountCents)]),
+        )
+        .sort((a, b) => b.receivedOn.localeCompare(a.receivedOn) || b.createdAt.localeCompare(a.createdAt)),
+    [entries, find],
+  );
+  const shownRevenue = find.trim() ? foundRevenue : selectedDayRevenue;
   const selectedDayIn = selectedDayRevenue.reduce((sum, entry) => sum + entry.amountCents, 0);
   useStickyBannerOffset(Boolean(selectedDay));
 
@@ -436,6 +454,7 @@ export function Revenue() {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {formError ? <Banner tone="error">{formError}</Banner> : null}
       {loading ? <Skeleton label="Loading revenue…" /> : null}
+      {entries.length > 0 ? <ListFind value={find} onChange={setFind} placeholder="Find type, note, or amount" label="Find income" /> : null}
       <ExpenseCalendar
         mode="in"
         month={calendarMonth}
@@ -453,10 +472,11 @@ export function Revenue() {
         }}
         onSelectDay={openDay}
       />
-      {selectedDay ? (
-        <section className="day-panel" aria-label={`Revenue on ${formatDateLong(selectedDay)}`}>
+      {find.trim() || selectedDay ? (
+        <section className="day-panel" aria-label={find.trim() ? "Income matches" : `Revenue on ${formatDateLong(selectedDay ?? today)}`}>
           <header className="day-panel-head">
             <div className="day-panel-head-main">
+              {find.trim() ? null : (
               <button
                 className="icon-btn day-back"
                 type="button"
@@ -466,31 +486,42 @@ export function Revenue() {
               >
                 <Icon name="back" />
               </button>
-              <strong>{formatDateLong(selectedDay)}</strong>
+              )}
+              <strong>{find.trim() ? "Matches" : formatDateLong(selectedDay ?? today)}</strong>
               <div className="day-report-stats">
                 <span className="cal-stat in">
                   <em>In</em>
-                  <b data-day-total={selectedDay}>{money(selectedDayIn)}</b>
+                  <b data-day-total={selectedDay ?? "find"}>{money(find.trim() ? shownRevenue.reduce((sum, entry) => sum + entry.amountCents, 0) : selectedDayIn)}</b>
                 </span>
               </div>
             </div>
           </header>
           <ul className="day-panel-list">
-            {selectedDayRevenue.length === 0 ? (
+            {!desktop ? <li className="site-swipe-hint"><SwipeHint /></li> : null}
+            {shownRevenue.length === 0 ? (
               <li className="day-empty">
-                <EmptyLeaf>No revenue this day.</EmptyLeaf>
+                <EmptyLeaf>{find.trim() ? "Nothing matches that find." : "No revenue this day."}</EmptyLeaf>
               </li>
             ) : null}
-            {selectedDayRevenue.map((entry) => (
+            {shownRevenue.map((entry) => (
                 <li
                   key={entry.id}
                   id={`entry-${entry.id}`}
                   className={[entry.needsReview ? "needs-review" : "", entry.locked ? "locked" : "", lockPopId === entry.id ? "lock-in" : "", flashId === entry.id ? "focus-flash" : "", editing === entry.id ? "editing" : ""].filter(Boolean).join(" ") || undefined}
                 >
+                  <SwipeRow
+                    id={`revenue-${entry.id}`}
+                    enabled={!desktop}
+                    start={[swipeBtn("flag", entry.needsReview ? "Review" : "Flag", "flag", "flag", () => setReviewOpen(entry.id))]}
+                    end={[
+                      ...(entry.locked ? [] : [swipeBtn("lock", "Lock", "lock", "lock", () => void lockRevenue(entry))]),
+                      ...(entry.locked ? [] : [swipeBtn("edit", "Edit", "pencil", "edit", () => beginEdit(entry))]),
+                    ]}
+                  >
                   <div className="day-item">
                     <NoteName
                       name={entry.componentName}
-                      note={[[entry.paymentMethodName, entry.paymentMethodId === CARD_METHOD || (banks.length > 1 && entry.accountId !== CASH_ACCOUNT) ? entry.accountName : ""].filter(Boolean).join(" · "), entry.note].filter(Boolean).join("\n")}
+                      note={[find.trim() ? formatDateShort(entry.receivedOn) : "", [entry.paymentMethodName, entry.paymentMethodId === CARD_METHOD || (banks.length > 1 && entry.accountId !== CASH_ACCOUNT) ? entry.accountName : ""].filter(Boolean).join(" · "), entry.note].filter(Boolean).join("\n")}
                     />
                     <strong className="amount-in">{money(entry.amountCents)}</strong>
                     <span className="day-tools">
@@ -516,6 +547,7 @@ export function Revenue() {
                       onClose={() => setReviewOpen(null)}
                     />
                   ) : null}
+                  </SwipeRow>
                 </li>
             ))}
           </ul>

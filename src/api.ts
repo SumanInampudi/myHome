@@ -70,6 +70,7 @@ async function readPayload(response: Response): Promise<unknown> {
 }
 
 export const DATA_CHANGED = "mypocket:data-changed";
+export const BOOKS_REFRESH = "mypocket:refresh";
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);

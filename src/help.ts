@@ -47,6 +47,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       "If you save without a receipt, Add receipt on the saved message opens the file picker.",
       "My Pocket warns you when an expense looks like one already saved.",
       "Lock an expense once it's final. Locked expenses can't be changed.",
+      "Find jumps across every expense by type, note, or amount.",
+      "On a phone, swipe a line to flag, lock, edit, or open the receipt.",
     ],
   },
   {
@@ -73,7 +75,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     page: "Income",
     about: "Record money that comes into the household.",
     steps: ["Add an income entry with its date and amount.", "Choose the income type.", "Choose the bank or cash it went into, then save."],
-    tips: ["Income types can be added from Income types in the menu."],
+    tips: ["Income types can be added from Income types in the menu.", "Find jumps across income by type, note, or amount.", "On a phone, swipe a line to flag, lock, or edit it."],
   },
   {
     id: "cash",
@@ -84,7 +86,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     page: "Cash & bank",
     about: "Keep bank balances, cash, and credit cards in one place.",
     steps: ["Add a bank or card.", "Transfer money between accounts when it actually moves.", "Record card payments when you pay the bill."],
-    tips: ["Credit card spends do not leave the bank until you pay the card.", "Due dates appear on Overview and in reminders."],
+    tips: ["Credit card spends do not leave the bank until you pay the card.", "Due dates appear on Overview and in reminders.", "Find looks through the selected account by title, note, or amount.", "On a phone, swipe a transfer to edit or lock it."],
   },
   {
     id: "investments",
@@ -106,7 +108,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     page: "Owed to me",
     about: "Track money other people still owe you.",
     steps: ["Add the person, date, and amount.", "Record repayments as they come in.", "Lock the entry when the details are final."],
-    tips: ["Interest, if any, is worked out from the rate you set."],
+    tips: ["Interest, if any, is worked out from the rate you set.", "Find looks through people, notes, and amounts.", "On a phone, swipe a line to repay, edit, or lock it."],
   },
   {
     id: "owe",
@@ -117,7 +119,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     page: "I owe",
     about: "Track money you still owe other people.",
     steps: ["Add the person, date, and amount.", "Record payments as you make them.", "Lock the entry when the details are final."],
-    tips: ["Paying someone is recorded here and leaves the bank or cash you chose."],
+    tips: ["Paying someone is recorded here and leaves the bank or cash you chose.", "Find looks through people, notes, and amounts.", "On a phone, swipe a line to pay, edit, or lock it."],
   },
   {
     id: "reports",
@@ -187,7 +189,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     page: "Bills",
     about: "Keep track of recurring monthly bills.",
     steps: ["Add a bill with its expense type, expected amount, and due day.", "When you pay it, choose Mark paid.", "Confirm the amount and date paid."],
-    tips: ["Marking a bill paid records it as an expense.", "Pause a bill you don't need to track for a while."],
+    tips: ["Marking a bill paid records it as an expense.", "Pause a bill you don't need to track for a while.", "Find looks through bill names, vendors, and types.", "On a phone, swipe a bill to mark it paid, pause it, or edit it."],
   },
   {
     id: "reminders",
@@ -220,7 +222,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     page: "Assets",
     about: "List vehicles, appliances, and other long-lasting items.",
     steps: ["Add an asset with its name, purchase date, and cost.", "Optionally enter its useful life in months.", "Record a sale if you sell it later."],
-    tips: ["With a useful life set, the asset's value goes down each month."],
+    tips: ["With a useful life set, the asset's value goes down each month.", "Find looks through asset names and notes.", "On a phone, swipe an asset to edit or remove it."],
   },
   {
     id: "logins",

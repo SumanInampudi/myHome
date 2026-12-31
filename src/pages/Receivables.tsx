@@ -3,9 +3,12 @@ import { useSearchParams } from "react-router-dom";
 import { accountName, AccountSelect, MAIN_BANK, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
+import { ListFind } from "../components/ListFind";
 import { PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
-import { formatDateShort, money, paiseToInput, todayISO } from "../format";
+import { formatDateShort, money, moneyPlain, paiseToInput, todayISO } from "../format";
+import { matchesFind } from "../listFind";
+import { swipeBtn } from "../listSwipe";
 import { useLoad } from "../useLoad";
 
 type Repayment = {
@@ -67,6 +70,7 @@ function calcAccrued(entry: Receivable, asOfIso: string) {
 export function Receivables() {
   const { data, error, loading, reload } = useLoad(() => api<ReceivablePage>("/api/receivables"));
   const [filter, setFilter] = useState<Filter>("open");
+  const [find, setFind] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
 
   const [focusParams, setFocusParams] = useSearchParams();
@@ -115,10 +119,9 @@ export function Receivables() {
   const today = data?.today ?? todayISO();
 
   const visible = useMemo(() => {
-    if (filter === "open") return entries.filter((row) => !row.settled);
-    if (filter === "settled") return entries.filter((row) => row.settled);
-    return entries;
-  }, [entries, filter]);
+    const rows = filter === "open" ? entries.filter((row) => !row.settled) : filter === "settled" ? entries.filter((row) => row.settled) : entries;
+    return rows.filter((row) => matchesFind(find, [row.personName, row.note, row.lentOn, row.dueOn, moneyPlain(row.amountCents), moneyPlain(row.remainingCents)]));
+  }, [entries, filter, find]);
 
   function resetForm() {
     setSheetOpen(false);
@@ -291,16 +294,19 @@ export function Receivables() {
             </Button>
           </div>
 
+          {entries.length > 0 ? <ListFind value={find} onChange={setFind} placeholder="Find person, note, or amount" label="Find money owed to you" /> : null}
           {visible.length === 0 ? (
             <p className="empty">
-              {filter === "open"
+              {find.trim()
+                ? "Nothing matches that find."
+                : filter === "open"
                 ? "Nobody owes you right now."
                 : filter === "settled"
                   ? "No settled entries yet."
                   : "No entries yet. Tap Add person to record money owed to you."}
             </p>
           ) : (
-            <PeekList>
+            <PeekList swipe>
               {visible.map((entry) => (
                 <PeekRow
                   key={entry.id}
@@ -308,6 +314,9 @@ export function Receivables() {
                   meta={`${formatDateShort(entry.lentOn)}${entry.dueOn ? ` · Due ${formatDateShort(entry.dueOn)}` : ""}${entry.settled ? " · Settled" : ""}${entry.locked ? " · Locked" : ""}`}
                   value={entry.settled ? money(entry.amountCents) : money(entry.remainingCents)}
                   onOpen={() => setDetailId(entry.id)}
+                  swipeId={`owed-${entry.id}`}
+                  swipeStart={!entry.settled ? [swipeBtn("repay", "Repay", "cash", "repay", () => beginPayment(entry))] : []}
+                  swipeEnd={entry.locked ? [] : [swipeBtn("lock", "Lock", "lock", "lock", () => void lockEntry(entry)), swipeBtn("edit", "Edit", "pencil", "edit", () => beginEdit(entry))]}
                 />
               ))}
             </PeekList>

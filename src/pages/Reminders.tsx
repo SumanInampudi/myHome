@@ -10,6 +10,7 @@ import { askConfirm } from "../confirm";
 import { closeForm, useFormGuard } from "../unsaved";
 import { formatDateLong, formatDateShort, formatDateTime, money, todayISO } from "../format";
 import { useAmountDisplay } from "../hideAmounts";
+import { swipeBtn } from "../listSwipe";
 import { ALERT_ICONS, automaticAlerts, dueText, markRemindersSeen, refreshReminders, useReminders, type Reminder } from "../reminders";
 
 const REPEAT_LABELS: Record<Repeat, string> = { none: "Does not repeat", monthly: "Every month", yearly: "Every year" };
@@ -157,6 +158,9 @@ export function Reminders() {
         )
       }
       onOpen={() => openDetail(item)}
+      swipeId={`reminder-${item.id}`}
+      swipeStart={item.doneAt ? [swipeBtn("open", "Reopen", "refresh", "open", () => reopen(item))] : [swipeBtn("done", "Done", "check", "done", () => finish(item))]}
+      swipeEnd={item.doneAt ? [] : [swipeBtn("snooze", "Snooze", "clock", "snooze", () => snooze(item, 1))]}
     />
   );
 
@@ -181,7 +185,7 @@ export function Reminders() {
       {soon.length ? (
         <section className="reminder-group">
           <h2>Due soon</h2>
-          <PeekList>{soon.map(row)}</PeekList>
+          <PeekList swipe>{soon.map(row)}</PeekList>
         </section>
       ) : null}
 
@@ -206,7 +210,7 @@ export function Reminders() {
       {later.length ? (
         <section className="reminder-group">
           <h2>Coming up</h2>
-          <PeekList>{later.map(row)}</PeekList>
+          <PeekList swipe>{later.map(row)}</PeekList>
         </section>
       ) : null}
 
@@ -215,7 +219,7 @@ export function Reminders() {
           <button type="button" className="text-btn" aria-expanded={showDone} onClick={() => setShowDone((value) => !value)}>
             {showDone ? "Hide finished reminders" : `Show finished reminders (${done.length})`}
           </button>
-          {showDone ? <PeekList>{done.map(row)}</PeekList> : null}
+          {showDone ? <PeekList swipe>{done.map(row)}</PeekList> : null}
         </section>
       ) : null}
 

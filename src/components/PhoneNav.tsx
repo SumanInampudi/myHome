@@ -3,7 +3,7 @@ import { Avatar } from "./Avatar";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, BOOKS_REFRESH } from "../api";
 import { useAuth } from "../auth";
 import { useDocumentAlerts } from "../documentAlerts";
 import { useReminders } from "../reminders";
@@ -93,13 +93,18 @@ export function PhoneNav() {
 
   useEffect(() => {
     let live = true;
-    api<{ expenses: number }>("/api/review-count")
-      .then((result) => {
-        if (live) setFlaggedExpenses(result.expenses);
-      })
-      .catch(() => {});
+    const load = () => {
+      api<{ expenses: number }>("/api/review-count")
+        .then((result) => {
+          if (live) setFlaggedExpenses(result.expenses);
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener(BOOKS_REFRESH, load);
     return () => {
       live = false;
+      window.removeEventListener(BOOKS_REFRESH, load);
     };
   }, [pathname === "/books/review"]);
 

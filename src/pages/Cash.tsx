@@ -6,10 +6,13 @@ import { CreditCards } from "../components/CreditCards";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
 import { flyBetween } from "../components/ledger/moneyFlight";
+import { ListFind } from "../components/ListFind";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
 import { entryHref } from "../entryLinks";
-import { formatDateShort, money, paiseToInput, todayISO } from "../format";
+import { formatDateShort, money, moneyPlain, paiseToInput, todayISO } from "../format";
+import { matchesFind } from "../listFind";
+import { swipeBtn } from "../listSwipe";
 import { useLoad } from "../useLoad";
 
 type Movement = {
@@ -105,6 +108,7 @@ export function Cash() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  const [find, setFind] = useState("");
   useTitle("Cash & bank · My Pocket");
 
   const accounts = data?.accounts ?? [];
@@ -116,6 +120,7 @@ export function Cash() {
   const payingCard = cards.some((card) => card.id === toAccount);
   const advancing = !payingCard && cards.some((card) => card.id === fromAccount);
   const activity = data?.activity ?? [];
+  const shownActivity = activity.filter((row) => matchesFind(find, [row.title, row.note, row.on, activityLabel(row), moneyPlain(row.amountCents)]));
   const detail = activity.find((row) => `${row.kind}-${row.id}` === detailKey) ?? null;
   const detailMove = detail?.kind === "move" ? (data?.entries.find((entry) => entry.id === detail.id) ?? null) : null;
 
@@ -325,19 +330,28 @@ export function Cash() {
             </p>
           ) : null}
 
+          {activity.length > 0 ? <ListFind value={find} onChange={setFind} placeholder="Find title, note, or amount" label="Find cash activity" /> : null}
           {activity.length === 0 ? (
             <p className="empty">No activity in {selected?.name ?? "this account"} yet.</p>
+          ) : shownActivity.length === 0 ? (
+            <p className="empty">Nothing matches that find.</p>
           ) : (
-            <PeekList>
-              {activity.map((row) => (
+            <PeekList swipe>
+              {shownActivity.map((row) => {
+                const move = row.kind === "move" ? data?.entries.find((entry) => entry.id === row.id) : null;
+                return (
                 <PeekRow
                   key={`${row.kind}-${row.id}`}
                   title={row.title}
                   meta={`${formatDateShort(row.on)}${row.note ? ` · ${row.note}` : ""}${row.locked ? " · Locked" : ""}`}
                   value={`${row.inflow ? "+" : "−"}${money(row.amountCents)}`}
                   onOpen={() => setDetailKey(`${row.kind}-${row.id}`)}
+                  swipeId={`cash-${row.kind}-${row.id}`}
+                  swipeStart={move && !move.locked ? [swipeBtn("lock", "Lock", "lock", "lock", () => void lockMove(move))] : []}
+                  swipeEnd={move && !move.locked ? [swipeBtn("edit", "Edit", "pencil", "edit", () => beginMove(move))] : activityHref(row) ? [swipeBtn("open", "Open", "search", "open", () => setDetailKey(`${row.kind}-${row.id}`))] : []}
                 />
-              ))}
+                );
+              })}
             </PeekList>
           )}
         </>

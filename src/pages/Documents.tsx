@@ -7,6 +7,7 @@ import { askConfirm, type ConfirmOptions } from "../confirm";
 import { documentsChanged, expiryText } from "../documentAlerts";
 import { EmptyLeaf } from "../components/EmptyLeaf";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
+import { swipeBtn } from "../listSwipe";
 import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
 import { maskAmounts, formatDateLong, formatDateTime, money, paiseToInput } from "../format";
 import { useLoad } from "../useLoad";
@@ -309,7 +310,7 @@ export function Documents() {
       ) : null}
 
       {shown.length > 0 ? (
-        <PeekList>
+        <PeekList swipe>
           {shown.map((doc) => {
             const warn = soon(doc, windowDays);
             return (
@@ -337,6 +338,9 @@ export function Documents() {
                   setHistoryOpen(false);
                   setDetailId(doc.id);
                 }}
+                swipeId={`doc-${doc.id}`}
+                swipeStart={doc.archivedAt ? [swipeBtn("open", "Restore", "refresh", "open", () => void act(doc, "restore", null, "Could not restore that document."))] : doc.locked ? [] : [swipeBtn("lock", "Lock", "lock", "lock", () => void act(doc, "lock", { title: "Lock document", message: "Lock this document? Its details and files cannot be changed after that.", confirmLabel: "Lock document", danger: true }, "Could not lock that document."))]}
+                swipeEnd={doc.archivedAt || doc.locked ? [] : [swipeBtn("edit", "Edit", "pencil", "edit", () => beginEdit(doc))]}
               />
             );
           })}

@@ -4,6 +4,8 @@ import { useAuth } from "../auth";
 import { Avatar, ProfilePhoto } from "./Avatar";
 import { formatDateShort, setAmountsHidden, todayISO } from "../format";
 import { useAmountsHidden } from "../hideAmounts";
+import { BOOKS_REFRESH } from "../api";
+import { useLoadLock } from "../loadLock";
 import { refreshReminders } from "../reminders";
 import { askDiscard, hasUnsaved } from "../unsaved";
 import { useDesktop } from "./desktop/dock";
@@ -69,13 +71,29 @@ export function Shell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const amountsHidden = useAmountsHidden();
   const desktop = useDesktop();
+  const { busy } = useLoadLock();
   const [refreshes, setRefreshes] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   async function signOut() {
     if (hasUnsaved() && !(await askDiscard())) return;
     await logout();
     navigate("/");
   }
+
+  function refreshBooks() {
+    setRefreshing(true);
+    setRefreshes((count) => count + 1);
+    window.dispatchEvent(new Event(BOOKS_REFRESH));
+    void refreshReminders();
+  }
+
+  useEffect(() => {
+    if (!refreshing) return;
+    if (busy) return;
+    const timer = window.setTimeout(() => setRefreshing(false), 180);
+    return () => window.clearTimeout(timer);
+  }, [refreshing, busy]);
 
   return (
     <div className={desktop ? "app-shell desktop" : "app-shell phone-shell"}>
@@ -109,13 +127,12 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
             <button
               type="button"
-              className="icon-btn"
+              className={refreshing ? "icon-btn busy" : "icon-btn"}
               aria-label="Refresh"
               title="Refresh"
-              onClick={() => {
-                setRefreshes((count) => count + 1);
-                void refreshReminders();
-              }}
+              aria-busy={refreshing}
+              disabled={refreshing}
+              onClick={() => refreshBooks()}
             >
               <Icon name="refresh" />
             </button>
@@ -128,7 +145,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
-      {desktop ? <Workspace refresh={refreshes}>{children}</Workspace> : <div className="app-main" key={refreshes}>{children}</div>}
+      {desktop ? <Workspace refresh={refreshes}>{children}</Workspace> : <div className="app-main">{children}</div>}
       {desktop ? null : <PhoneNav />}
     </div>
   );

@@ -71,6 +71,7 @@ export const HELP_VISUALS: Record<string, HelpVisual> = {
       tip("paperclip", `You can attach up to ${MAX_RECEIPTS} receipts to an expense.`),
       tip("paperclip", "If you save without a receipt, Add receipt on the saved message opens the file picker."),
       tip("help", "My Pocket warns you when an expense looks like one already saved."),
+      tip("search", "Find looks across expenses by type, note, or amount."),
     ],
   },
   spread: {
@@ -111,7 +112,7 @@ export const HELP_VISUALS: Record<string, HelpVisual> = {
       step("tag", "Pick a type", "What the money came from"),
       step("bank", "Received in", "Bank or cash"),
     ],
-    tips: [tip("tag", "Income types can be added from Income types in the menu.")],
+    tips: [tip("tag", "Income types can be added from Income types in the menu."), tip("search", "Find looks across income by type, note, or amount.")],
   },
   cash: {
     lead: "Keep bank balances, cash, and credit cards in one place.",
@@ -132,7 +133,7 @@ export const HELP_VISUALS: Record<string, HelpVisual> = {
       step("transfer", "Move money", "When it actually moves"),
       step("card", "Pay the card", "When you pay the bill"),
     ],
-    tips: [tip("card", "Credit card spends do not leave the bank until you pay the card."), tip("bell", "Due dates appear on Overview and in reminders.")],
+    tips: [tip("card", "Credit card spends do not leave the bank until you pay the card."), tip("bell", "Due dates appear on Overview and in reminders."), tip("search", "Find looks through the selected account.")],
   },
   investments: {
     lead: "Track mutual funds and other investments.",
@@ -164,7 +165,7 @@ export const HELP_VISUALS: Record<string, HelpVisual> = {
       step("cash", "Record repayment", "As money comes in"),
       step("lock", "Lock", "When the details are final"),
     ],
-    tips: [tip("clock", "Interest, if any, is worked out from the rate you set.")],
+    tips: [tip("clock", "Interest, if any, is worked out from the rate you set."), tip("search", "Find looks through people, notes, and amounts.")],
   },
   owe: {
     lead: "Track money you still owe other people.",
@@ -180,7 +181,7 @@ export const HELP_VISUALS: Record<string, HelpVisual> = {
       step("cash", "Record payment", "As you pay it"),
       step("lock", "Lock", "When the details are final"),
     ],
-    tips: [tip("wallet", "Paying someone is recorded here and leaves the bank or cash you chose.")],
+    tips: [tip("wallet", "Paying someone is recorded here and leaves the bank or cash you chose."), tip("search", "Find looks through people, notes, and amounts.")],
   },
   reports: {
     lead: "See how the household is doing over time.",
@@ -277,7 +278,7 @@ export const HELP_VISUALS: Record<string, HelpVisual> = {
       step("check", "Mark paid", "When you pay it"),
       step("save", "Confirm", "The amount and date paid"),
     ],
-    tips: [tip("pause", "Pause a bill you don't need to track for a while.")],
+    tips: [tip("pause", "Pause a bill you don't need to track for a while."), tip("search", "Find looks through bill names, vendors, and types.")],
   },
   reminders: {
     lead: "Remember tasks and upcoming dates.",
@@ -333,7 +334,7 @@ export const HELP_VISUALS: Record<string, HelpVisual> = {
       step("clock", "Useful life", "Optional, in months"),
       step("cash", "Record a sale", "If you sell it later"),
     ],
-    tips: [tip("equipment", "Without a useful life, an asset stays at its cost.")],
+    tips: [tip("equipment", "Without a useful life, an asset stays at its cost."), tip("search", "Find looks through asset names and notes.")],
   },
   logins: {
     lead: "See the phones and computers signed in to your account.",

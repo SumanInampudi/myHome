@@ -2,10 +2,13 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
+import { ListFind } from "../components/ListFind";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
 import { entryHref } from "../entryLinks";
-import { formatDateLong, money, paiseToInput, todayISO } from "../format";
+import { formatDateLong, money, moneyPlain, paiseToInput, todayISO } from "../format";
+import { matchesFind } from "../listFind";
+import { swipeBtn } from "../listSwipe";
 import { useLoad } from "../useLoad";
 
 type Asset = {
@@ -43,8 +46,10 @@ export function Assets() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [find, setFind] = useState("");
   useTitle("Assets · My Pocket");
   const detail = data?.assets.find((asset) => asset.id === detailId) ?? null;
+  const shownAssets = (data?.assets ?? []).filter((asset) => matchesFind(find, [asset.name, asset.note, asset.purchasedOn, moneyPlain(asset.costCents), moneyPlain(asset.bookCents)]));
 
   function reset() {
     setEditing(null);
@@ -137,15 +142,22 @@ export function Assets() {
       {formError && !open ? <Banner tone="error">{formError}</Banner> : null}
       {loading && !data ? <Skeleton label="Loading assets…" /> : null}
       {data && data.assets.length === 0 && !open ? <p className="empty">No assets yet.</p> : null}
-      {data && data.assets.length > 0 ? (
-        <PeekList>
-          {data.assets.map((asset) => (
+      {data && data.assets.length > 0 ? <ListFind value={find} onChange={setFind} placeholder="Find asset or note" label="Find assets" /> : null}
+      {data && data.assets.length > 0 && shownAssets.length === 0 ? <p className="empty">Nothing matches that find.</p> : null}
+      {shownAssets.length > 0 ? (
+        <PeekList swipe>
+          {shownAssets.map((asset) => (
             <PeekRow
               key={asset.id}
               title={asset.name}
               meta={asset.lifeMonths ? `${asset.lifeMonths} months` : "Kept at cost"}
               value={money(asset.bookCents)}
               onOpen={() => setDetailId(asset.id)}
+              swipeId={`asset-${asset.id}`}
+              swipeEnd={[
+                swipeBtn("edit", "Edit", "pencil", "edit", () => beginEdit(asset)),
+                swipeBtn("remove", "Remove", "trash", "remove", () => void remove(asset)),
+              ]}
             />
           ))}
         </PeekList>

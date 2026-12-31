@@ -7,6 +7,7 @@ import { LockControl } from "../components/ledger/RowActions";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle, Skeleton } from "../components/ui";
 import { formatDateLong, formatDateShort, money, paiseToInput, todayISO } from "../format";
+import { swipeBtn } from "../listSwipe";
 import { useLoad } from "../useLoad";
 
 type FundEntry = {
@@ -339,7 +340,7 @@ export function Funds() {
             ) : (
               <DetailList rows={[{ label: "Still invested", value: money(openFund.investedCents) }]} />
             )}
-            <PeekList>
+            <PeekList swipe>
               {openFund.entries.map((entry) => (
                 <PeekRow
                   key={entry.id}
@@ -347,6 +348,9 @@ export function Funds() {
                   meta={lineMeta(entry)}
                   value={entry.kind === "buy" ? money(entry.remainingCents) : `+${money(entry.amountCents)}`}
                   onOpen={() => setEntryId(entry.id)}
+                  swipeId={`fund-${entry.id}`}
+                  swipeStart={entry.kind === "buy" && entry.remainingCents > 0 ? [swipeBtn("sale", "Sell", "cash", "sale", () => beginSell(entry, openFund))] : []}
+                  swipeEnd={entry.locked ? [] : [swipeBtn("lock", "Lock", "lock", "lock", () => void lockEntry(entry)), swipeBtn("edit", "Edit", "pencil", "edit", () => beginEdit(entry, openFund))]}
                 />
               ))}
             </PeekList>

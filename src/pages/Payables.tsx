@@ -3,9 +3,12 @@ import { useSearchParams } from "react-router-dom";
 import { accountName, AccountSelect, MAIN_BANK, type Account, type AccountList } from "../accounts";
 import { api, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
+import { ListFind } from "../components/ListFind";
 import { DetailList, PeekList, PeekRow } from "../components/PeekList";
 import { Banner, Boot, BottomSheet, Button, Field, Icon, IndianDateInput, PageHeader, RupeeInput, SheetActions, useTitle } from "../components/ui";
-import { formatDateShort, money, paiseToInput, todayISO } from "../format";
+import { formatDateShort, money, moneyPlain, paiseToInput, todayISO } from "../format";
+import { matchesFind } from "../listFind";
+import { swipeBtn } from "../listSwipe";
 import { useLoad } from "../useLoad";
 
 type Payment = {
@@ -64,6 +67,7 @@ export function Payables() {
   const { data: accountList } = useLoad(() => api<AccountList>("/api/accounts"));
   const accounts: Account[] = accountList?.accounts ?? [];
   const [filter, setFilter] = useState<"open" | "settled" | "all">("open");
+  const [find, setFind] = useState("");
   const [sheet, setSheet] = useState<"form" | "pay" | null>(null);
   const [editing, setEditing] = useState<Payable | null>(null);
   const [personName, setPersonName] = useState("");
@@ -105,10 +109,9 @@ export function Payables() {
   const entries = data?.entries ?? [];
   const detail = entries.find((entry) => entry.id === detailId) ?? null;
   const visible = useMemo(() => {
-    if (filter === "open") return entries.filter((row) => !row.settled);
-    if (filter === "settled") return entries.filter((row) => row.settled);
-    return entries;
-  }, [entries, filter]);
+    const rows = filter === "open" ? entries.filter((row) => !row.settled) : filter === "settled" ? entries.filter((row) => row.settled) : entries;
+    return rows.filter((row) => matchesFind(find, [row.personName, row.note, row.borrowedOn, row.dueOn, moneyPlain(row.amountCents), moneyPlain(row.dueCents)]));
+  }, [entries, filter, find]);
 
   function beginAdd() {
     setEditing(null);
@@ -243,10 +246,11 @@ export function Payables() {
             <Button pressed={filter === "settled"} onClick={() => setFilter("settled")}>Settled</Button>
             <Button pressed={filter === "all"} onClick={() => setFilter("all")}>All</Button>
           </div>
+          {entries.length > 0 ? <ListFind value={find} onChange={setFind} placeholder="Find person, note, or amount" label="Find money you owe" /> : null}
           {visible.length === 0 ? (
-            <p className="empty">Nothing recorded here yet.</p>
+            <p className="empty">{find.trim() ? "Nothing matches that find." : "Nothing recorded here yet."}</p>
           ) : (
-            <PeekList>
+            <PeekList swipe>
               {visible.map((entry) => (
                 <PeekRow
                   key={entry.id}
@@ -254,6 +258,9 @@ export function Payables() {
                   meta={`${formatDateShort(entry.borrowedOn)} · ${accountName(accounts, entry.receivedAs)}${entry.settled ? " · Settled" : ""}${entry.locked ? " · Locked" : ""}`}
                   value={money(entry.settled ? entry.amountCents : entry.dueCents)}
                   onOpen={() => setDetailId(entry.id)}
+                  swipeId={`owe-${entry.id}`}
+                  swipeStart={!entry.settled ? [swipeBtn("pay", "Pay", "cash", "pay", () => beginPay(entry))] : []}
+                  swipeEnd={entry.locked ? [] : [swipeBtn("lock", "Lock", "lock", "lock", () => void lockEntry(entry)), swipeBtn("edit", "Edit", "pencil", "edit", () => beginEdit(entry))]}
                 />
               ))}
             </PeekList>

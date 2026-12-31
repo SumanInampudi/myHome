@@ -209,6 +209,23 @@ html { overscroll-behavior-y: none; }
   .load-lock-mark.spin { animation: none; }
 }
 
+.icon-btn.busy .icon {
+  animation: ptr-spin 0.7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn.busy .icon { animation: none; }
+}
+
+.bottom-sheet-handle {
+  touch-action: none;
+  cursor: grab;
+}
+
+.bottom-sheet.sheet-dragging {
+  transition: none;
+}
+
 #root::after {
   content: "";
   position: fixed;
